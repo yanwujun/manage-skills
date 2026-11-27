@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AgentId, SkillRecord } from '@manage-skills/core';
+import type { AgentId, ReadOnlyResource, SkillRecord } from '@manage-skills/core';
 
 export type ViewKey =
   | 'skills'
@@ -25,10 +25,14 @@ interface UiState {
   filters: UiFilters;
   /** 同名冲突或相似组的选边：技能名 -> 保留的实例路径，或 'skip' */
   selections: Record<string, string>;
-  /** 已忽略的相似对（无序键 a::b） */
+  /** 改名副本归档：待归档 SKILL.md 路径 -> 保留的技能路径 */
+  archiveTargets: Record<string, string>;
+  /** 已忽略的相似对（无序键 a|b），与 CLI 共享 */
   ignoredPairs: string[];
-  /** 相似组展示阈值（默认 0.6） */
+  /** 相似组展示阈值（默认 0.6），与 CLI 共享 */
   similarityThreshold: number;
+  /** 共享偏好读写失败时的提示（例如 config.json 损坏） */
+  prefsError: string;
   setView: (view: ViewKey) => void;
   setSearch: (search: string) => void;
   setFilters: (filters: Partial<UiFilters>) => void;
@@ -37,9 +41,14 @@ interface UiState {
   resetFilters: () => void;
   setSelection: (name: string, value: string) => void;
   clearSelection: (name: string) => void;
+  archiveTarget: (targetPath: string, keepPath: string) => void;
+  clearArchiveTargets: (targetPaths: string[]) => void;
   ignorePair: (a: string, b: string) => void;
   unignorePair: (key: string) => void;
   setSimilarityThreshold: (threshold: number) => void;
+  /** 从共享配置载入偏好（不会触发额外的持久化语义，由调用方控制时机） */
+  hydratePrefs: (prefs: { ignoredPairs: string[]; showThreshold: number }) => void;
+  setPrefsError: (message: string) => void;
 }
 
 export function makePairKey(a: string, b: string): string {
@@ -53,8 +62,10 @@ export const useUiStore = create<UiState>((set) => ({
   search: '',
   filters: EMPTY_FILTERS,
   selections: {},
+  archiveTargets: {},
   ignoredPairs: [],
   similarityThreshold: 0.6,
+  prefsError: '',
   setView: (view) => set({ view }),
   setSearch: (search) => set({ search }),
   setFilters: (filters) =>
@@ -82,6 +93,14 @@ export const useUiStore = create<UiState>((set) => ({
       delete next[name];
       return { selections: next };
     }),
+  archiveTarget: (targetPath, keepPath) =>
+    set((state) => ({ archiveTargets: { ...state.archiveTargets, [targetPath]: keepPath } })),
+  clearArchiveTargets: (targetPaths) =>
+    set((state) => {
+      const next = { ...state.archiveTargets };
+      for (const path of targetPaths) delete next[path];
+      return { archiveTargets: next };
+    }),
   ignorePair: (a, b) =>
     set((state) => {
       const key = makePairKey(a, b);
@@ -94,6 +113,9 @@ export const useUiStore = create<UiState>((set) => ({
     })),
   setSimilarityThreshold: (threshold) =>
     set({ similarityThreshold: Math.max(0.1, Math.min(1, Number(threshold.toFixed(2)))) }),
+  hydratePrefs: (prefs) =>
+    set({ ignoredPairs: [...prefs.ignoredPairs], similarityThreshold: prefs.showThreshold }),
+  setPrefsError: (message) => set({ prefsError: message }),
 }));
 
 export const VIEW_LABELS: Record<ViewKey, string> = {
@@ -112,9 +134,14 @@ export const VIEW_LABELS: Record<ViewKey, string> = {
 interface DataState {
   skills: SkillRecord[];
   setSkills: (skills: SkillRecord[]) => void;
+  /** 非技能只读资源（commands / memory / mcp / hooks / subagents） */
+  readOnlyResources: ReadOnlyResource[];
+  setReadOnlyResources: (resources: ReadOnlyResource[]) => void;
 }
 
 export const useDataStore = create<DataState>((set) => ({
   skills: [],
   setSkills: (skills) => set({ skills }),
+  readOnlyResources: [],
+  setReadOnlyResources: (readOnlyResources) => set({ readOnlyResources }),
 }));

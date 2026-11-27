@@ -1,10 +1,11 @@
 import {
   discoverInstances,
-  mergeScan,
-  saveIndex,
+  refreshIndex,
   scanInstances,
+  scanReadOnlyResources,
   type FileSystem,
   type PlatformEnv,
+  type ReadOnlyResource,
   type SkillRecord,
 } from '@manage-skills/core';
 import {
@@ -42,7 +43,7 @@ export function createDesktopFs(): FileSystem {
   };
 }
 
-/** 扫描全部 agent 目录并把结果写入索引（与 CLI 的 scan 结果结构一致）。 */
+/** 扫描全部 agent 目录并刷新索引：先读既有索引，保留标签与 stale 元数据。 */
 export async function scanAndSaveIndex(): Promise<{ skills: SkillRecord[]; scanned: number }> {
   const paths = await appPaths();
   const fs = createDesktopFs();
@@ -54,8 +55,34 @@ export async function scanAndSaveIndex(): Promise<{ skills: SkillRecord[]; scann
 
   const instances = discoverInstances(env, {});
   const records = await scanInstances(fs, instances);
-  const index = mergeScan(null, records);
-  await saveIndex(fs, paths.index, index);
+  const index = await refreshIndex(fs, paths.index, records);
 
   return { skills: index.skills, scanned: records.length };
+}
+
+/**
+ * 扫描 5 类只读资源。单个路径被后端拒绝（如 `~/.claude.json` 之外的主目录文件）
+ * 或不存在时按「不存在」处理，不影响其它资源的列出。
+ */
+export async function scanReadOnlyResourcesSafely(): Promise<ReadOnlyResource[]> {
+  const paths = await appPaths();
+  const base = createDesktopFs();
+  const tolerant: FileSystem = {
+    ...base,
+    async stat(path) {
+      try {
+        return await base.stat(path);
+      } catch {
+        return null;
+      }
+    },
+    async readDir(path) {
+      try {
+        return await base.readDir(path);
+      } catch {
+        return [];
+      }
+    },
+  };
+  return scanReadOnlyResources(tolerant, { homedir: paths.home });
 }

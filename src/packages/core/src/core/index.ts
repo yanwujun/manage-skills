@@ -14,3 +14,4 @@ export * from './history.js';
 export * from './eval-runner-config.js';
 export * from './eval-cases.js';
 export * from './eval.js';
+export * from './resources.js';

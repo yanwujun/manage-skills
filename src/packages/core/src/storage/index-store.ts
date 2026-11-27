@@ -61,6 +61,26 @@ export async function saveIndex(
 }
 
 /**
+ * 扫描刷新的唯一入口：先读取既有索引 → mergeScan → 原子写回。
+ * - 旧索引保留 tagState / category 等手工字段，stale 记录不丢弃；
+ * - 旧索引无法解析或版本不认识时抛错，且不写入，避免覆盖用户数据。
+ */
+export async function refreshIndex(
+  fs: FileSystem,
+  path: string,
+  records: SkillRecord[],
+  now: Date = new Date(),
+): Promise<ManageSkillsIndex> {
+  const loaded = await loadIndex(fs, path);
+  if (loaded.error) {
+    throw new Error(`${loaded.error}；已取消写入以保护原索引`);
+  }
+  const index = mergeScan(loaded.index, records, now);
+  await saveIndex(fs, path, index);
+  return index;
+}
+
+/**
  * 合并本次扫描结果与旧索引：
  * - 同一路径以新记录覆盖，并保留旧记录上的手工字段（分类、标签等）；
  * - 新结果中不存在的旧记录标记 stale 保留，不静默丢弃。

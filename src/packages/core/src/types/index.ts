@@ -51,6 +51,14 @@ export interface EvalRunnerConfig {
   args?: string[];
 }
 
+/** 相似度偏好：CLI `audit` 与桌面端共享。 */
+export interface SimilarityPrefsConfig {
+  /** 用户标记「不是重复」的无序对键（由 similarityPairKey 生成） */
+  ignoredPairs?: string[];
+  /** 展示阈值（0.1~1，缺省 0.6） */
+  showThreshold?: number;
+}
+
 /** `~/.manage-skills/config.json` 的结构。 */
 export interface ManageSkillsConfig {
   scanRoots?: ScanRootConfig[];
@@ -58,6 +66,8 @@ export interface ManageSkillsConfig {
   exclude?: string[];
   /** 评测时拉起的外部 agent CLI（缺省 claude -p --output-format json） */
   evalRunner?: EvalRunnerConfig;
+  /** 相似度偏好（双端共享） */
+  similarity?: SimilarityPrefsConfig;
 }
 
 /** SKILL.md frontmatter 中会被索引的字段。 */

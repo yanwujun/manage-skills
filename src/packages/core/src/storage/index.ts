@@ -6,3 +6,4 @@ export * from './plan-store.js';
 export * from './history-store.js';
 export * from './blob-store.js';
 export * from './eval-store.js';
+export * from './config-store.js';

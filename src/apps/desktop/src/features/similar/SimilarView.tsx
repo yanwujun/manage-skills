@@ -22,6 +22,7 @@ import { effectiveTags, type SimilarityGroup, type SkillRecord } from '@manage-s
 import { useDataStore, useUiStore } from '../../store';
 import { readTextFile } from '../../api/fs';
 import { TagPanel } from '../catalog/TagPanel';
+import { recordName } from '../sync/queue';
 import { filterGroupsByTags, runSimilarityInWorker } from './similarity-client';
 
 function formatScore(score: number): string {
@@ -37,6 +38,8 @@ export function SimilarView() {
   const setThreshold = useUiStore((state) => state.setSimilarityThreshold);
   const setSelection = useUiStore((state) => state.setSelection);
   const selections = useUiStore((state) => state.selections);
+  const archiveTarget = useUiStore((state) => state.archiveTarget);
+  const archiveTargets = useUiStore((state) => state.archiveTargets);
 
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [groups, setGroups] = useState<SimilarityGroup[]>([]);
@@ -103,10 +106,26 @@ export function SimilarView() {
     );
   };
 
-  const handleQueueKeep = (record: SkillRecord) => {
-    const name = record.frontmatter.name ?? record.relativePath;
+  /**
+   * 保留该技能并入队：同名副本由同名冲突流程处理；组内改名副本仅入队「归档其 SKILL.md」。
+   * 此处只修改内存中的意图，尚未写入磁盘。
+   */
+  const handleQueueKeep = (group: SimilarityGroup, record: SkillRecord) => {
+    const name = recordName(record);
     setSelection(name, record.path);
-    setNotice(`已将「${name}」（${record.agent}）加入同步队列，尚未写入磁盘。`);
+    let archived = 0;
+    for (const memberPath of group.members) {
+      if (memberPath === record.path) continue;
+      const member = recordsByPath.get(memberPath);
+      if (!member || recordName(member) === name) continue;
+      archiveTarget(member.path, record.path);
+      archived += 1;
+    }
+    setNotice(
+      `已将「${name}」（${record.agent}）加入同步队列` +
+        (archived > 0 ? `，并待归档 ${archived} 个改名副本的 SKILL.md` : '') +
+        '，尚未写入磁盘。',
+    );
   };
 
   return (
@@ -224,9 +243,10 @@ export function SimilarView() {
                   {group.members.map((memberPath) => {
                     const record = recordsByPath.get(memberPath);
                     if (!record) return null;
-                    const name = record.frontmatter.name ?? record.relativePath;
+                    const name = recordName(record);
                     const tags = effectiveTags(record);
                     const queued = selections[name] === record.path;
+                    const archiving = archiveTargets[record.path] !== undefined;
                     return (
                       <Paper key={memberPath} variant="outlined" sx={{ p: 1.25 }}>
                         <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ flexWrap: 'wrap' }}>
@@ -234,6 +254,7 @@ export function SimilarView() {
                             <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flexWrap: 'wrap' }}>
                               <Typography variant="subtitle2">{name}</Typography>
                               <Chip size="small" variant="outlined" label={record.agent} />
+                              {archiving && <Chip size="small" color="warning" label="待归档" />}
                               {tags.map((tag) => (
                                 <Chip key={tag} size="small" label={tag} />
                               ))}
@@ -249,7 +270,7 @@ export function SimilarView() {
                             <Button
                               size="small"
                               variant={queued ? 'contained' : 'outlined'}
-                              onClick={() => handleQueueKeep(record)}
+                              onClick={() => handleQueueKeep(group, record)}
                             >
                               {queued ? '已在同步队列' : '保留并加入队列'}
                             </Button>

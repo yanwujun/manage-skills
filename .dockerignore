@@ -1,0 +1,4 @@
+# 仅供 Dockerfile.test 构建使用：构建上下文不需要任何项目文件
+# （避免把 node_modules、Rust target 等大目录发送给 Docker daemon）
+*
+!Dockerfile.test

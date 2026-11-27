@@ -190,6 +190,33 @@ function pairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
+/** 无序对的稳定键，用于 ignoredPairs 持久化（与 computeSimilarity 内部使用的键一致）。 */
+export function similarityPairKey(a: string, b: string): string {
+  return pairKey(a, b);
+}
+
+/** 影响分组结果的偏好（忽略对、展示/高置信阈值）的指纹，用于缓存失效判断。 */
+export function similarityPrefsDigest(prefs: {
+  ignoredPairs: Iterable<string>;
+  showThreshold: number;
+  highThreshold: number;
+}): string {
+  const ignored = [...new Set(prefs.ignoredPairs)].sort().join(',');
+  const payload = `ignored=${ignored};show=${prefs.showThreshold};high=${prefs.highThreshold}`;
+  return sha256Hex(utf8Encode(payload));
+}
+
+const DEFAULT_PREFS_DIGEST = similarityPrefsDigest({
+  ignoredPairs: [],
+  showThreshold: 0.6,
+  highThreshold: 0.8,
+});
+
+function isWritableFs(fs: FileSystemReader): fs is import('../utils/fs.js').FileSystem {
+  const candidate = fs as Partial<import('../utils/fs.js').FileSystem>;
+  return typeof candidate.writeTextFileAtomic === 'function' && typeof candidate.mkdirp === 'function';
+}
+
 interface UnionFind {
   find: (value: string) => string;
   union: (a: string, b: string) => void;
@@ -271,7 +298,10 @@ export function sourceDigest(records: SkillRecord[]): string {
 
 export interface SimilarityCache {
   schemaVersion: 1;
+  /** 技能内容指纹 */
   sourceDigest: string;
+  /** 偏好指纹（忽略对 + 阈值）；缺省视为默认偏好 */
+  prefsDigest?: string;
   generatedAt: string;
   groups: SimilarityGroup[];
 }
@@ -316,9 +346,15 @@ export async function computeSimilarity(
   const ignored = new Set(options.ignoredPairs ?? []);
 
   const digest = sourceDigest(records);
+  const prefs = similarityPrefsDigest({
+    ignoredPairs: ignored,
+    showThreshold,
+    highThreshold,
+  });
   if (options.cachePath) {
     const cache = await loadSimilarityCache(fs, options.cachePath);
-    if (cache && cache.sourceDigest === digest) {
+    const cachePrefs = cache?.prefsDigest ?? DEFAULT_PREFS_DIGEST;
+    if (cache && cache.sourceDigest === digest && cachePrefs === prefs) {
       return {
         groups: cache.groups,
         highConfidence: cache.groups.filter((group) => group.score >= highThreshold),
@@ -375,6 +411,15 @@ export async function computeSimilarity(
   }
 
   const groups = buildGroups(pairs, showThreshold);
+  if (options.cachePath && isWritableFs(fs)) {
+    await saveSimilarityCache(fs, options.cachePath, {
+      schemaVersion: 1,
+      sourceDigest: digest,
+      prefsDigest: prefs,
+      generatedAt: new Date().toISOString(),
+      groups,
+    });
+  }
   return {
     groups,
     highConfidence: groups.filter((group) => group.score >= highThreshold),

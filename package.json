@@ -43,6 +43,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:rust": "rustc --edition 2021 --test src/apps/desktop/src-tauri/src/path_policy.rs -o /tmp/msk-path-policy-tests && /tmp/msk-path-policy-tests",
     "lint": "eslint .",
     "typecheck": "tsc -p src/packages/core/tsconfig.json --pretty false && tsc -p src/apps/cli/tsconfig.json --pretty false",
     "check:pkg": "publint && attw --pack ."

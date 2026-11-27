@@ -1,47 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import type { SkillRecord } from '@manage-skills/core';
 import { buildConflicts } from '../src/features/conflicts/conflicts';
 import { buildSyncQueue } from '../src/features/sync/queue';
-import { executeSyncQueue, type SyncFsDeps } from '../src/features/sync/execute';
-
-function createNodeDeps(manageSkillsDir: string): SyncFsDeps {
-  return {
-    async getManageSkillsDir() {
-      return manageSkillsDir;
-    },
-    async readTextFile(path: string) {
-      return readFile(path, 'utf8');
-    },
-    async statPath(path: string) {
-      try {
-        const info = await stat(path);
-        return {
-          size: info.size,
-          mtimeMs: info.mtimeMs,
-          isDirectory: info.isDirectory(),
-          isSymbolicLink: info.isSymbolicLink(),
-        };
-      } catch {
-        return null;
-      }
-    },
-    async createDir(path: string) {
-      await mkdir(path, { recursive: true });
-    },
-    async copyFile(from: string, to: string) {
-      await mkdir(dirname(to), { recursive: true });
-      const content = await readFile(from, 'utf8');
-      await writeFile(to, content, 'utf8');
-    },
-    async writeTextFileAtomic(path: string, content: string) {
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, content, 'utf8');
-    },
-  };
-}
+import { executeSyncQueue } from '../src/features/sync/execute';
+import { createNodeDeps } from './helpers/node-sync-deps';
 
 describe('desktop end-to-end flow (isolated temp HOME)', () => {
   it('completes scan -> conflict select -> preview -> execute -> restore across 4 agents', async () => {
@@ -96,7 +61,7 @@ describe('desktop end-to-end flow (isolated temp HOME)', () => {
         (done, total) => progressCalls.push([done, total]),
         createNodeDeps(manageSkillsDir),
       );
-      expect(outcome.summary).toEqual({ created: 0, updated: 3, skipped: 0, failed: 0 });
+      expect(outcome.summary).toEqual({ created: 0, updated: 3, archived: 0, skipped: 0, failed: 0 });
       expect(progressCalls[progressCalls.length - 1]).toEqual([3, 3]);
 
       // 4. 验证目标内容已同步为 version 0

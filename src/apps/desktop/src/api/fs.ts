@@ -25,10 +25,17 @@ export interface AppPaths {
   index: string;
   similarity: string;
   history: string;
+  /** 共享配置（相似度偏好等，CLI 与桌面端共用） */
+  config: string;
+  /** 桌面端专属授权配置（已授权扫描根） */
+  desktopSettings: string;
+  version: string;
 }
 
 export const appPaths = (): Promise<AppPaths> => invoke<AppPaths>('app_paths');
 export const allowRoot = (path: string): Promise<void> => invoke('allow_root', { path });
+export const listAllowedRoots = (): Promise<string[]> => invoke<string[]>('list_allowed_roots');
+export const removeRoot = (path: string): Promise<void> => invoke('remove_root', { path });
 export const readDir = (path: string): Promise<FsEntry[]> => invoke('read_dir', { path });
 export const readTextFile = (path: string): Promise<string> =>
   invoke<string>('read_text_file', { path });

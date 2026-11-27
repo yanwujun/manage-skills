@@ -1,6 +1,6 @@
 [package]
 name = "manage-skills-desktop"
-version = "0.0.0"
+version = "0.0.1"
 description = "manage-skills desktop app"
 edition = "2021"
 

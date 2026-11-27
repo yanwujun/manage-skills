@@ -1,0 +1,15 @@
+# 测试专用镜像：
+# - 基础镜像使用官方 rust:1-alpine（自带 rustc / cargo / gcc，用于 npm run test:rust）
+# - 额外安装 nodejs / npm（测试框架运行需要）与 git（hub-git.test.ts 依赖 git 命令）
+# 项目源码通过 bind mount 挂载，本镜像不包含业务代码与依赖。
+FROM rust:1-alpine
+
+# apk 包本身有签名校验，仓库改用 http 以规避构建网络下偶发的 TLS 握手失败；
+# 安装失败时重试（网络超时属于偶发情况）。
+RUN sed -i 's|https://|http://|g' /etc/apk/repositories \
+  && for i in 1 2 3; do apk add --no-cache git nodejs npm && break; sleep 5; done \
+  && git config --global user.email "test@manage-skills.local" \
+  && git config --global user.name "manage-skills-test" \
+  && git config --global init.defaultBranch main
+
+WORKDIR /app

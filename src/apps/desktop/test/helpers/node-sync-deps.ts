@@ -1,0 +1,38 @@
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import type { SyncFsDeps } from '../../src/features/sync/execute';
+
+/** 基于 node:fs 的 SyncFsDeps，仅用于在临时目录中验证同步/归档/恢复链路。 */
+export function createNodeDeps(manageSkillsDir: string): SyncFsDeps {
+  return {
+    async getManageSkillsDir() {
+      return manageSkillsDir;
+    },
+    async readTextFile(path: string) {
+      return readFile(path, 'utf8');
+    },
+    async statPath(path: string) {
+      try {
+        const info = await stat(path);
+        return { size: info.size, mtimeMs: info.mtimeMs };
+      } catch {
+        return null;
+      }
+    },
+    async createDir(path: string) {
+      await mkdir(path, { recursive: true });
+    },
+    async copyFile(from: string, to: string) {
+      await mkdir(dirname(to), { recursive: true });
+      const content = await readFile(from, 'utf8');
+      await writeFile(to, content, 'utf8');
+    },
+    async writeTextFileAtomic(path: string, content: string) {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, content, 'utf8');
+    },
+    async removeFile(path: string) {
+      await rm(path, { force: true });
+    },
+  };
+}

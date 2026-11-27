@@ -23,9 +23,14 @@ export function SyncView() {
   const skills = useDataStore((state) => state.skills);
   const setSkills = useDataStore((state) => state.setSkills);
   const selections = useUiStore((state) => state.selections);
+  const archiveTargets = useUiStore((state) => state.archiveTargets);
   const clearSelection = useUiStore((state) => state.clearSelection);
+  const clearArchiveTargets = useUiStore((state) => state.clearArchiveTargets);
 
-  const queue = useMemo(() => buildSyncQueue(skills, selections), [skills, selections]);
+  const queue = useMemo(
+    () => buildSyncQueue(skills, selections, archiveTargets),
+    [skills, selections, archiveTargets],
+  );
   const counts = useMemo(() => summarizeQueue(queue), [queue]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -57,6 +62,7 @@ export function SyncView() {
       const result = await executeSyncQueue(queue, (done, total) => setProgress({ done, total }));
       setOutcome(result);
       for (const item of queue) clearSelection(item.skillName);
+      clearArchiveTargets(queue.filter((item) => item.action === 'archive').map((item) => item.targetPath));
       await refreshIndex();
       setPhase('done');
     } catch (err) {
@@ -87,6 +93,7 @@ export function SyncView() {
           <Stack direction="row" spacing={1} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
             <Chip color="success" label={`created ${outcome.summary.created}`} />
             <Chip color="success" variant="outlined" label={`updated ${outcome.summary.updated}`} />
+            <Chip color="warning" variant="outlined" label={`archived ${outcome.summary.archived}`} />
             <Chip label={`skipped ${outcome.summary.skipped}`} />
             <Chip
               color={outcome.summary.failed > 0 ? 'error' : 'default'}
@@ -154,10 +161,10 @@ export function SyncView() {
           {phase === 'preview' && (
             <Alert severity="info" sx={{ mb: 2 }}>
               <Typography variant="body2" sx={{ fontWeight: 500, mb: 0.5 }}>
-                预演汇总：创建 {counts.create} / 更新 {counts.update} / 跳过 {counts.skip}
+                预演汇总：创建 {counts.create} / 更新 {counts.update} / 归档 {counts.archive} / 跳过 {counts.skip}
               </Typography>
               <Typography variant="caption" sx={{ display: 'block', mb: 0.5 }}>
-                执行前会逐条备份到 ~/.manage-skills/backups/，不会删除任何文件；点击「取消」不会产生任何写入。
+                执行前会逐条备份到 ~/.manage-skills/backups/。更新会覆盖目标 SKILL.md；归档仅移除对应 SKILL.md（已先备份），不删除目录或附属文件。点击「取消」不会产生任何写入。
               </Typography>
               {queue.map((item) => (
                 <Typography key={item.id} variant="caption" sx={{ display: 'block' }}>

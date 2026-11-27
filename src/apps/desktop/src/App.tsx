@@ -13,16 +13,24 @@ import {
   Typography,
 } from '@mui/material';
 import { open } from '@tauri-apps/plugin-dialog';
-import { REGISTERED_ADAPTERS, parseSkillFile, type SkillRecord } from '@manage-skills/core';
+import {
+  countReadOnlyResources,
+  REGISTERED_ADAPTERS,
+  parseSkillFile,
+  type ReadOnlyResourceKind,
+  type SkillRecord,
+} from '@manage-skills/core';
 import { useDataStore, useUiStore, VIEW_LABELS, type ViewKey } from './store';
 import { allowRoot, appPaths, listWslDistros, readTextFile, type WslDistro } from './api/fs';
 import { scanSkills, type ScanProgress } from './api/scan';
-import { scanAndSaveIndex } from './api/adapter';
+import { scanAndSaveIndex, scanReadOnlyResourcesSafely } from './api/adapter';
 import { SkillList } from './features/catalog/SkillList';
 import { ReadOnlyView } from './features/catalog/ReadOnlyView';
 import { ConflictView } from './features/conflicts/ConflictView';
 import { SimilarView } from './features/similar/SimilarView';
 import { SyncView } from './features/sync/SyncView';
+import { SettingsView } from './features/settings/SettingsView';
+import { loadSharedPrefs, startSharedPrefsAutoSave } from './features/settings/prefs-sync';
 
 const SAMPLE = '---\nname: demo\ndescription: 解析样例\n---\n\n正文内容';
 
@@ -32,12 +40,21 @@ const NAV_GROUPS: Array<{ title: string; views: ViewKey[] }> = [
   { title: '系统', views: ['settings'] },
 ];
 
+const READ_ONLY_VIEWS: ReadOnlyResourceKind[] = ['commands', 'memory', 'mcp', 'hooks', 'subagents'];
+
+function isReadOnlyView(view: ViewKey): view is ReadOnlyResourceKind {
+  return (READ_ONLY_VIEWS as ViewKey[]).includes(view);
+}
+
 export default function App() {
   const parsed = useMemo(() => parseSkillFile(SAMPLE), []);
   const view = useUiStore((state) => state.view);
   const setView = useUiStore((state) => state.setView);
+  const selections = useUiStore((state) => state.selections);
   const skills = useDataStore((state) => state.skills);
   const setSkills = useDataStore((state) => state.setSkills);
+  const readOnlyResources = useDataStore((state) => state.readOnlyResources);
+  const setReadOnlyResources = useDataStore((state) => state.setReadOnlyResources);
 
   const [loading, setLoading] = useState(true);
   const [generatedAt, setGeneratedAt] = useState('');
@@ -45,6 +62,14 @@ export default function App() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [scan, setScan] = useState<ScanProgress | null>(null);
+
+  const refreshResources = async (): Promise<void> => {
+    try {
+      setReadOnlyResources(await scanReadOnlyResourcesSafely());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const load = async (): Promise<void> => {
     setLoading(true);
@@ -64,6 +89,12 @@ export default function App() {
       setSkills(next);
       setGeneratedAt(generated);
       setWsl(await listWslDistros());
+      await refreshResources();
+      try {
+        await loadSharedPrefs();
+      } catch (err) {
+        useUiStore.getState().setPrefsError(err instanceof Error ? err.message : String(err));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -72,7 +103,10 @@ export default function App() {
   };
 
   useEffect(() => {
+    // 先挂载自动写回，再载入偏好：载入只会 hydrate 而不会产生多余写入
+    const stopAutoSave = startSharedPrefsAutoSave();
     void load();
+    return stopAutoSave;
   }, []);
 
   const onScan = async (): Promise<void> => {
@@ -81,6 +115,7 @@ export default function App() {
       const found = await scanSkills((progress) => setScan(progress));
       const result = await scanAndSaveIndex();
       setSkills(result.skills);
+      await refreshResources();
       setMessage(`扫描完成：发现 ${found} 个 SKILL.md，索引已更新（${result.skills.length} 条）`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -92,20 +127,19 @@ export default function App() {
   const onAddRoot = async (): Promise<void> => {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected === 'string') {
-      await allowRoot(selected);
-      setMessage(`已授权扫描根：${selected}`);
+      try {
+        await allowRoot(selected);
+        setMessage(`已授权扫描根：${selected}（可在「设置」中管理）`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     }
   };
 
-  const selections = useUiStore((state) => state.selections);
-
-  const counts: Record<string, number> = {
+  const resourceCounts = countReadOnlyResources(readOnlyResources);
+  const counts: Partial<Record<ViewKey, number>> = {
     skills: skills.length,
-    commands: 0,
-    memory: 0,
-    mcp: 0,
-    hooks: 0,
-    subagents: 0,
+    ...resourceCounts,
     sync: Object.keys(selections).length,
   };
 
@@ -127,7 +161,7 @@ export default function App() {
                   sx={{ borderRadius: 1, mx: 0.5 }}
                 >
                   <ListItemText primary={VIEW_LABELS[key]} />
-                  {key in counts && (
+                  {counts[key] !== undefined && (
                     <Typography variant="caption" color="text.secondary">
                       {counts[key]}
                     </Typography>
@@ -182,9 +216,11 @@ export default function App() {
           <SimilarView />
         ) : view === 'sync' ? (
           <SyncView />
-        ) : (
-          <ReadOnlyView title={VIEW_LABELS[view]} />
-        )}
+        ) : view === 'settings' ? (
+          <SettingsView />
+        ) : isReadOnlyView(view) ? (
+          <ReadOnlyView kind={view} title={VIEW_LABELS[view]} />
+        ) : null}
 
         <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
           <Button variant="outlined" size="small" onClick={() => void load()} disabled={loading}>
