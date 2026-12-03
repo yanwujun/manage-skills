@@ -22,8 +22,8 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
-# Rust / Tauri 构建产物
-src-tauri/target/
+# Rust / Tauri 构建产物（任意层级）
+**/src-tauri/target/
 
 # 本地嵌入模型（构建前用 npm run model:fetch 获取）
 models/
