@@ -14,7 +14,7 @@ import { appPaths, readTextFile } from '../../api/fs';
 import { scanAndSaveIndex } from '../../api/adapter';
 import type { SkillRecord } from '@manage-skills/core';
 import { useDataStore, useUiStore } from '../../store';
-import { buildSyncQueue, summarizeQueue } from './queue';
+import { buildSyncQueue, failedQueueItems, selectionNamesToClear, summarizeQueue } from './queue';
 import { executeSyncQueue, type SyncOutcome } from './execute';
 
 type Phase = 'idle' | 'preview' | 'running' | 'done';
@@ -61,8 +61,12 @@ export function SyncView() {
     try {
       const result = await executeSyncQueue(queue, (done, total) => setProgress({ done, total }));
       setOutcome(result);
-      for (const item of queue) clearSelection(item.skillName);
-      clearArchiveTargets(queue.filter((item) => item.action === 'archive').map((item) => item.targetPath));
+      // 只结算成功/跳过的条目；失败条目保留选边与归档意图，返回队列后可直接重试
+      const remaining = failedQueueItems(queue, result.results);
+      const remainingIds = new Set(remaining.map((item) => item.id));
+      const settled = queue.filter((item) => !remainingIds.has(item.id));
+      for (const name of selectionNamesToClear(queue, selections, remaining)) clearSelection(name);
+      clearArchiveTargets(settled.filter((item) => item.action === 'archive').map((item) => item.targetPath));
       await refreshIndex();
       setPhase('done');
     } catch (err) {
@@ -107,6 +111,11 @@ export function SyncView() {
                 [failed] {item.skillName}：{item.reason ?? ''}
               </Typography>
             ))}
+          {outcome.summary.failed > 0 && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              失败的 {outcome.summary.failed} 条仍保留在待执行队列中，处理原因后可返回队列重试；成功的条目已从队列移除。
+            </Typography>
+          )}
           <Divider sx={{ my: 1.5 }} />
           <Typography variant="body2" color="text.secondary">
             备份目录：{outcome.backupDir}

@@ -65,6 +65,11 @@ function safeName(path: string): string {
   return `${dir}-${file}`.replace(/[^\p{L}\p{N}._-]+/gu, '_');
 }
 
+/** 把任意字符串变成合法的单段文件名（Windows 禁止 `:` `\` `/` 等字符）。 */
+function fileToken(value: string): string {
+  return value.replace(/[^\p{L}\p{N}._-]+/gu, '_');
+}
+
 function joinPath(dir: string, ...parts: string[]): string {
   const sep = dir.includes('\\') ? '\\' : '/';
   return [dir.replace(/[\\/]+$/, ''), ...parts].join(sep);
@@ -105,7 +110,7 @@ export async function executeSyncQueue(
 
   const backupTarget = async (index: number, item: SyncQueueItem, action: BackupEntry['action']) => {
     await deps.createDir(backupDir);
-    const backupPath = joinPath(backupDir, `${index}-${item.targetInstance}-${safeName(item.targetPath)}`);
+    const backupPath = joinPath(backupDir, `${index}-${fileToken(item.targetInstance)}-${safeName(item.targetPath)}`);
     await deps.copyFile(item.targetPath, backupPath);
     entries.push({ action, skillName: item.skillName, originalPath: item.targetPath, backupPath });
     await writeManifest();

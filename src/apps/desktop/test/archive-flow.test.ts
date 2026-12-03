@@ -3,7 +3,13 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SkillRecord } from '@manage-skills/core';
-import { buildSyncQueue, summarizeQueue, toSyncPlan } from '../src/features/sync/queue';
+import {
+  buildSyncQueue,
+  failedQueueItems,
+  selectionNamesToClear,
+  summarizeQueue,
+  toSyncPlan,
+} from '../src/features/sync/queue';
 import { executeSyncQueue } from '../src/features/sync/execute';
 import { createNodeDeps } from './helpers/node-sync-deps';
 
@@ -55,6 +61,51 @@ describe('改名副本归档（队列构建，纯函数不写盘）', () => {
     const other = record('/s/other/SKILL.md', 'demo', 'h2', 'cursor');
     const queue = buildSyncQueue([keep, other], { demo: keep.path }, { [other.path]: keep.path });
     expect(queue.map((item) => item.action)).toEqual(['update']);
+  });
+
+  it('执行后需清理归档保留方的选边键（否则角标残留）', () => {
+    const keep = record('/s/pdf-helper/SKILL.md', 'pdf-helper', 'h1');
+    const target = record('/s/pdf-extractor/SKILL.md', 'pdf-extractor', 'h2');
+    const selections = { 'pdf-helper': keep.path };
+    const queue = buildSyncQueue([keep, target], selections, { [target.path]: keep.path });
+    expect(selectionNamesToClear(queue, selections)).toEqual(expect.arrayContaining(['pdf-extractor', 'pdf-helper']));
+  });
+
+  it('失败条目保留在队列中：同名技能仍有未结算条目时不清理选边', () => {
+    const keep = record('/s/demo-claude/SKILL.md', 'demo', 'h1', 'claude-code');
+    const cursorCopy = record('/s/demo-cursor/SKILL.md', 'demo', 'h2', 'cursor');
+    const codexCopy = record('/s/demo-codex/SKILL.md', 'demo', 'h3', 'codex');
+    const selections = { demo: keep.path };
+    const queue = buildSyncQueue([keep, cursorCopy, codexCopy], selections);
+    expect(queue).toHaveLength(2);
+
+    const cursorItem = queue.find((item) => item.targetInstance === 'cursor');
+    const codexItem = queue.find((item) => item.targetInstance === 'codex');
+    const results = [
+      { id: cursorItem!.id, status: 'updated' },
+      { id: codexItem!.id, status: 'failed' },
+    ];
+    const remaining = failedQueueItems(queue, results);
+    expect(remaining.map((item) => item.id)).toEqual([codexItem!.id]);
+    // 仍有未结算的 demo 条目（codex 副本）：选边必须保留，否则返回队列后无法重试
+    expect(selectionNamesToClear(queue, selections, remaining)).not.toContain('demo');
+  });
+
+  it('全部成功时清理同名选边；失败的归档条目不影响保留方以外的选边', () => {
+    const keep = record('/s/pdf-helper/SKILL.md', 'pdf-helper', 'h1');
+    const target = record('/s/pdf-extractor/SKILL.md', 'pdf-extractor', 'h2');
+    const selections = { 'pdf-helper': keep.path };
+    const queue = buildSyncQueue([keep, target], selections, { [target.path]: keep.path });
+
+    // 全部成功：保留方选边与归档条目都应清理
+    const allOk = failedQueueItems(queue, [{ id: queue[0]!.id, status: 'archived' }]);
+    expect(allOk).toEqual([]);
+    expect(selectionNamesToClear(queue, selections, allOk)).toEqual(expect.arrayContaining(['pdf-helper']));
+
+    // 归档失败：归档条目留在队列，保留方的选边也必须保留以便重试
+    const failed = failedQueueItems(queue, [{ id: queue[0]!.id, status: 'failed' }]);
+    expect(failed).toHaveLength(1);
+    expect(selectionNamesToClear(queue, selections, failed)).not.toContain('pdf-helper');
   });
 
   it('toSyncPlan 不把 archive 写入 core SyncPlan（归档由 manifest 单独记录）', () => {
@@ -109,6 +160,34 @@ describe('改名副本归档（执行与恢复，临时目录）', () => {
       // 一键恢复：备份写回原位置
       await writeFile(targetPath, await readFile(entry!.backupPath, 'utf8'), 'utf8');
       expect(await readFile(targetPath, 'utf8')).toBe(original);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('instanceId 含 `:` 与 `\\` 时备份文件名仍是合法的单段文件名（Windows 禁止这些字符）', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'msk-backup-name-'));
+    try {
+      const targetPath = join(root, 'skills', 'demo', 'SKILL.md');
+      await mkdir(join(root, 'skills', 'demo'), { recursive: true });
+      await writeFile(targetPath, 'old body', 'utf8');
+      const source = record(join(root, 'skills', 'src', 'SKILL.md'), 'demo', 'hs');
+      await mkdir(join(root, 'skills', 'src'), { recursive: true });
+      await writeFile(source.path, 'new body', 'utf8');
+      const target = {
+        ...record(targetPath, 'demo', 'ht'),
+        instanceId: 'cursor:global:d:\\msk-sandbox\\home\\.cursor\\skills',
+      };
+      const queue = buildSyncQueue([source, target], { demo: source.path });
+
+      const outcome = await executeSyncQueue(queue, () => undefined, createNodeDeps(join(root, '.manage-skills')));
+
+      expect(outcome.summary).toMatchObject({ updated: 1, failed: 0 });
+      const manifest = JSON.parse(await readFile(join(outcome.backupDir, 'manifest.json'), 'utf8')) as {
+        entries: Array<{ backupPath: string }>;
+      };
+      const name = manifest.entries[0]!.backupPath.split(/[\\/]/).pop()!;
+      expect(name).toMatch(/^[\p{L}\p{N}._-]+$/u);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -25,6 +25,41 @@ export function recordName(record: SkillRecord): string {
 }
 
 /**
+ * 执行结果中仍为 failed 的队列条目：保留在队列里，修正后可直接重试。
+ * 成功（created/updated/archived）与跳过（skipped）的条目视为已结算，不再留在队列中。
+ */
+export function failedQueueItems(
+  queue: SyncQueueItem[],
+  results: ReadonlyArray<{ id: string; status: string }>,
+): SyncQueueItem[] {
+  const failed = new Set(results.filter((result) => result.status === 'failed').map((result) => result.id));
+  return queue.filter((item) => failed.has(item.id));
+}
+
+/**
+ * 执行完成后需要清理的同名选边键（只清理已结算条目的选边）。
+ * - 已结算条目自身的技能名；
+ * - 已结算归档条目的保留方：相似组「保留并加入队列」会以保留方的技能名写入 selections，
+ *   其键不一定等于被归档副本的名字，若不清理会残留角标。
+ * - 若该技能名仍有未结算（remaining）条目，则保留选边，否则重试时无法重新生成这些条目。
+ */
+export function selectionNamesToClear(
+  queue: SyncQueueItem[],
+  selections: Record<string, string>,
+  remaining: SyncQueueItem[] = [],
+): string[] {
+  const remainingIds = new Set(remaining.map((item) => item.id));
+  const settled = queue.filter((item) => !remainingIds.has(item.id));
+  const remainingNames = new Set(remaining.map((item) => item.skillName));
+  const names = new Set(settled.map((item) => item.skillName));
+  const keepPaths = new Set(settled.filter((item) => item.action === 'archive').map((item) => item.sourcePath));
+  for (const [name, path] of Object.entries(selections)) {
+    if (keepPaths.has(path)) names.add(name);
+  }
+  return [...names].filter((name) => !remainingNames.has(name));
+}
+
+/**
  * 把冲突选边与相似组归档意图转换为同步队列。
  * - selections：同名冲突（技能名 -> 保留路径）→ update 条目；
  * - archiveTargets：改名副本（待归档路径 -> 保留路径）→ archive 条目。
