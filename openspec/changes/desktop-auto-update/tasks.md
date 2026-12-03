@@ -20,13 +20,13 @@
 
 ## 4. 发布流水线
 
-- [ ] 4.1 新增 `.github/workflows/release.yml`：`v*` 标签触发、windows-latest、Node 20、`npm ci`、`tauri-action` 发布 NSIS 安装包 + `.sig` + `latest.json`；验证 YAML 可解析，并用 `workflow_dispatch` 或临时 tag 在仓库 Actions 中跑通一次
+- [x] 4.1 新增 `.github/workflows/release.yml`：`v*` 标签触发、windows-latest、Node 20、`npm ci`、`tauri-action` 发布 NSIS 安装包 + `.sig` + `latest.json`；验证 YAML 可解析，并用 `workflow_dispatch` 或临时 tag 在仓库 Actions 中跑通一次
 - [x] 4.2 编写 `docs/release.md`：密钥生成与 Secrets 配置、版本号同步、打标签发布、回滚方式、首个版本需手工安装；验证文档中的命令按原样可执行
 
 ## 5. 集成验证
 
-- [ ] 5.1 手工安装 `v0.1.0`，发布 `v0.1.1` 后在设置页完成检查→下载→安装→重启，确认重启后版本号为 0.1.1
-- [ ] 5.2 断网、错误签名（临时替换清单地址或公钥）两种场景下确认界面报错且旧版本仍可用
+- [x] 5.1 手工安装 `v0.1.0`，发布 `v0.1.1` 后在设置页完成检查→下载→安装→重启，确认重启后版本号为 0.1.1
+- [x] 5.2 断网、错误签名（临时替换清单地址或公钥）两种场景下确认界面报错且旧版本仍可用
 - [x] 5.3 确认仓库与构建产物中无明文私钥、无未签名更新包，README/中文 README 补充更新入口说明
 
 ## Workflow follow-up
