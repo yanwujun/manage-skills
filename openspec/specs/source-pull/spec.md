@@ -1,0 +1,129 @@
+# source-pull Specification
+
+## Purpose
+让用户把多个远程 git 技能仓库作为只读来源持续拉取、人工审阅上游变更，并在确认后纳入本地索引，同时保证来源内容默认不进入任何 Agent。
+
+## Requirements
+
+### Requirement: 源仓库配置与独立缓存
+
+系统 SHALL 从 `~/.manage-skills/config.json` 的 `sources` 读取源仓库列表，每个源按稳定 source-id 克隆到 `~/.manage-skills/cache/sources/<source-id>/`，同一 URL 不得产生多个缓存目录。
+
+#### Scenario: 配置两个源
+
+- **WHEN** 用户在 `sources` 中配置两个不同的 git URL
+- **THEN** 两个仓库分别克隆到各自的 `<source-id>` 目录，互不覆盖
+
+#### Scenario: 重复 URL
+
+- **WHEN** 用户两次添加同一个 git URL
+- **THEN** 系统复用同一个 source-id 与缓存目录，不重复克隆
+
+#### Scenario: 缓存只读
+
+- **WHEN** 同步计划尝试把某个源缓存目录作为写入目标
+- **THEN** 计划生成被拒绝，并提示该目录为只读来源
+
+### Requirement: 首次接入确认
+
+系统 SHALL 在源仓库首次克隆完成后展示仓库 URL、发现的技能数与 LICENSE 声明状态，用户确认前该源的技能 MUST NOT 进入索引。
+
+#### Scenario: 用户确认接入
+
+- **WHEN** 用户查看首次接入摘要并点击确认
+- **THEN** 该源下的技能进入索引，来源标记为该 source-id
+
+#### Scenario: 用户取消接入
+
+- **WHEN** 用户在首次接入摘要中取消
+- **THEN** 该源保持未接入状态，技能不进入索引，也不产生任何 Agent 目录写入
+
+### Requirement: 定时快进拉取
+
+系统 SHALL 在桌面端打开期间检查每个源的上次成功拉取时间，距上次成功拉取达到 24 小时的源执行一次 `git pull --ff-only`；启动时检查一次，运行期间至少每小时复查一次。
+
+#### Scenario: 到期拉取
+
+- **WHEN** 桌面端启动时某源距上次成功拉取已超过 24 小时
+- **THEN** 系统对该源执行快进拉取并更新上次成功时间
+
+#### Scenario: 未到期
+
+- **WHEN** 某源距上次成功拉取不足 24 小时
+- **THEN** 启动与定时检查都跳过该源，不发起来拉取
+
+#### Scenario: 立即拉取
+
+- **WHEN** 用户在设置页点击「立即拉取」
+- **THEN** 系统忽略 24 小时计时，立即拉取所有已启用源
+
+### Requirement: 拉取失败隔离
+
+系统 SHALL 按源隔离拉取失败：单个源失败只标记该源错误并保留其旧缓存，其他源继续拉取与扫描。
+
+#### Scenario: 单个源不可访问
+
+- **WHEN** 某个源的远程地址不可达
+- **THEN** 该源标记为错误状态，其他源正常拉取，索引中该源保留上一次成功的内容
+
+#### Scenario: 全部源失败
+
+- **WHEN** 所有源都拉取失败
+- **THEN** 索引与本地技能不受影响，界面逐源展示失败原因
+
+### Requirement: 上游变更与未审状态
+
+系统 SHALL 只接受快进更新；拉取后比较每个技能目录的内容 hash 与上次确认的 hash，新增或有变化的技能标记为 `unreviewed`，无变化的技能保持已审状态。
+
+#### Scenario: 上游新增技能
+
+- **WHEN** 拉取后源仓库出现一个本地未确认过的技能
+- **THEN** 该技能以 `unreviewed` 状态进入索引
+
+#### Scenario: 上游修改技能
+
+- **WHEN** 某技能目录内容 hash 与上次确认的 hash 不同
+- **THEN** 该技能标记为 `unreviewed`，直到用户完成审阅确认
+
+#### Scenario: 不能快进
+
+- **WHEN** 源仓库发生强推或默认分支被替换导致 `git pull --ff-only` 失败
+- **THEN** 该源标记错误并保留旧缓存，不自动 reset 或强制覆盖
+
+### Requirement: 按源审阅与确认
+
+系统 SHALL 提供按源展示的审阅视图，列出上次确认 commit 到当前 HEAD 之间新增、修改、删除的技能目录及文件级变更，允许用户勾选跳过个别技能，确认后写回新的 `reviewedCommit` 与已审 hash。
+
+#### Scenario: 审阅全部变更
+
+- **WHEN** 用户查看某源的变更并确认全部技能
+- **THEN** 该源 `reviewedCommit` 更新为当前 HEAD，所有变更技能清除 `unreviewed`
+
+#### Scenario: 跳过个别技能
+
+- **WHEN** 用户在审阅中取消勾选某个技能
+- **THEN** 只有被勾选的技能转为已审，被跳过的技能保持 `unreviewed`
+
+#### Scenario: 审阅范围覆盖附属文件
+
+- **WHEN** 某技能目录下的脚本或资源文件发生变化，而 `SKILL.md` 未变
+- **THEN** 该技能仍出现在审阅变更中，并展示对应文件路径
+
+### Requirement: 来源安全约束
+
+系统 SHALL 在扫描源仓库时忽略 `.git`、`node_modules`、`dist`、`vendor` 目录，不跟随符号链接，并把每个源默认最多索引 1000 个技能；上限可由 `config.json` 覆盖。
+
+#### Scenario: 仓库包含构建产物
+
+- **WHEN** 源仓库中存在 `node_modules` 或 `dist` 下的 `SKILL.md`
+- **THEN** 这些文件不被计入索引
+
+#### Scenario: 超过技能上限
+
+- **WHEN** 单个源发现超过 1000 个技能
+- **THEN** 系统只索引按路径排序的前 1000 个，并在界面提示被截断的数量
+
+#### Scenario: 符号链接指向仓库外
+
+- **WHEN** 技能目录中的符号链接指向仓库外路径
+- **THEN** 系统不读取该链接目标，索引中不包含越界内容
