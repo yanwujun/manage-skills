@@ -31,6 +31,9 @@ jobs:
       - name: Check desktop version consistency
         run: npm run check:desktop-version
 
+      - name: Build core package
+        run: npm run build -w @manage-skills/core
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
