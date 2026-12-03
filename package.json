@@ -46,6 +46,7 @@
     "test:rust": "rustc --edition 2021 --test src/apps/desktop/src-tauri/src/path_policy.rs -o /tmp/msk-path-policy-tests && /tmp/msk-path-policy-tests",
     "lint": "eslint .",
     "typecheck": "tsc -p src/packages/core/tsconfig.json --pretty false && tsc -p src/apps/cli/tsconfig.json --pretty false",
+    "check:desktop-version": "node scripts/check-desktop-version.mjs",
     "check:pkg": "publint && attw --pack .",
     "model:fetch": "node scripts/fetch-embedding-model.mjs",
     "model:prepare": "node scripts/prepare-embedding-model.mjs"
