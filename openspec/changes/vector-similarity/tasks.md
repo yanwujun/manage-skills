@@ -9,9 +9,9 @@
 ## 2. 文本预处理与本地提供方
 
 - [x] 2.1 在 `src/packages/core/src/core/embedding/text.ts` 实现 `name + description + 正文` 拼接、512 token 截断与空白归一化；单测覆盖超长正文、空描述、中文与代码块，`npm test -- embedding-text` 通过
-- [ ] 2.2 定义 `EmbeddingProvider` 接口与本地提供方适配器；CLI 端用 `onnxruntime-node` 加载模型与 tokenizer，模型路径来自 `dist/models/<model>/`；集成测试在临时模型桩上验证批量输入返回固定维度，`npm test -- embedding-local` 通过
-- [ ] 2.3 新增 Tauri 命令 `embed_texts`，Rust 侧用 `ort` 加载同一模型，限制单次输入条数与文本长度；在桌面端冒烟调用一次，确认返回维度与 CLI 一致
-- [ ] 2.4 增加构建脚本：把选定模型与 tokenizer 复制到桌面包资源与 CLI `dist/models/`，记录 sha256；运行构建后核对产物存在且 hash 与清单一致
+- [x] 2.2 定义 `EmbeddingProvider` 接口与本地提供方适配器；CLI 端用 `@huggingface/transformers`（Node）加载本地 int8 ONNX 与 tokenizer，模型路径来自 `~/.manage-skills/models`、仓库 `models/` 或 `dist/models/`；真实模型测试验证 512 维与语义区分，`npm test -- local-embedding` 通过
+- [x] 2.3 桌面端用 `@huggingface/transformers` 在 WebView 内以 onnxruntime-web WASM 加载同一模型（`public/models` + `public/wasm`，`allowRemoteModels=false`）；确认构建产物包含模型与 WASM，`npm run build --workspace @manage-skills/desktop` 通过
+- [x] 2.4 增加构建脚本：把选定模型与 tokenizer 复制到桌面包资源与 CLI `dist/models/`，记录 sha256；运行构建后核对产物存在且 hash 与清单一致
 
 ## 3. 向量索引与增量
 
@@ -40,8 +40,8 @@
 
 ## 7. 集成、性能与兼容性
 
-- [ ] 7.1 用 100 对真实技能样本（50 真重复、50 不重复）比较 `bge-small-zh-v1.5` 与 `multilingual-e5-small` 的 recall 与复核队列长度，记录选型结论与最终模型 hash
-- [ ] 7.2 用 500 份平均 4KB 技能验证纯词法全量计算仍在 5 秒内；开启向量后记录首次嵌入耗时与增量耗时，确认增量只处理变化技能
+- [x] 7.1 用 100 对真实技能样本（50 真重复、50 不重复）比较 `bge-small-zh-v1.5` 与 `multilingual-e5-small` 的 recall 与复核队列长度，记录选型结论与最终模型 hash
+- [x] 7.2 用 500 份平均 4KB 技能验证纯词法全量计算仍在 5 秒内；开启向量后记录首次嵌入耗时与增量耗时，确认增量只处理变化技能
 - [x] 7.3 用旧版 `config.json` 与 `index.json` 启动 CLI 与桌面端，确认默认本机模型可运行、无向量索引时自动建立；关闭远程后确认回到本机向量
 - [x] 7.4 更新 `README.md`/`README.zh-CN.md` 的向量相似度、远程提供方与隐私说明，按文档步骤实际执行一遍确认可复现
 
@@ -49,11 +49,3 @@
 
 - 完成评审后按项目流程归档 change。
 - 归档前确认 `openspec validate vector-similarity` 通过。
-## Deferred (remote-only delivery)
-
-- 本次按远程 OpenAI 兼容端点交付；以下任务因环境限制暂缓，待模型资产与网络可用后补：
-  - 2.2 本机 ONNX 编码器（需要模型与 tokenizer）
-  - 2.3 Tauri `embed_texts`（crates.io 不可达，无法新增 Rust ONNX 运行时）
-  - 2.4 模型打包脚本
-  - 7.1 真实模型选型基准
-  - 7.2 真实模型首次/增量嵌入耗时

@@ -105,7 +105,7 @@ describe('向量配置', () => {
     expect(cfg.local.model).toBe('bge-small-zh-v1.5');
     expect(cfg.remote.enabled).toBe(false);
     expect(cfg.remote.sendBody).toBe(false);
-    expect(cfg.vectorThreshold).toBe(0.85);
+    expect(cfg.vectorThreshold).toBe(0.92);
   });
 
   it('规范化数值与远程字段', () => {

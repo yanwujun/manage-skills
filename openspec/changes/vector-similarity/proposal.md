@@ -34,5 +34,5 @@
 - `src/apps/cli/src/commands/audit.ts`：支持 `--embedding on|off` 与重建索引提示。
 - `src/apps/desktop/src/features/settings/`、`features/similarity/`：嵌入设置、状态标识、双分数展示。
 - `src/apps/desktop/src-tauri/src/main.rs`：新增嵌入命令与凭据读写命令；模型文件作为 Tauri resource 打包。
-- 依赖：CLI 增加本地 ONNX 运行时；桌面端使用 Rust ONNX 运行时或等价方案；不新增云端依赖。
+- 依赖：CLI 与桌面端共用 `@huggingface/transformers`；CLI 走 Node ONNX 后端，桌面端走 WebView WASM，不新增云端依赖。
 - 数据：`~/.manage-skills/vectors/<provider>-<model>-<dim>.jsonl`、`~/.manage-skills/models/<model>/`。

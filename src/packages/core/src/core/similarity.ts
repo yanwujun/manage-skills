@@ -485,7 +485,7 @@ export async function computeSimilarity(
         throw new Error('向量选项缺少 provider 或 precomputed');
       }
       vectorDimension = dimension;
-      const threshold = vector.threshold ?? 0.85;
+      const threshold = vector.threshold ?? 0.92;
       const topK = vector.topK ?? 10;
       const maxPerSkill = vector.maxCandidatesPerSkill ?? 20;
 
@@ -560,7 +560,7 @@ export async function computeSimilarity(
     hasVector: group.pairs.some((pair) => pair.vectorScore !== undefined),
   }));
   const semanticGroups = semanticPairs.length
-    ? buildGroups(semanticPairs, vector?.threshold ?? 0.85).map((group) => ({
+    ? buildGroups(semanticPairs, vector?.threshold ?? 0.92).map((group) => ({
         ...group,
         hasLexical: false,
         hasVector: true,

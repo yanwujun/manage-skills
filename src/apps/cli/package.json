@@ -8,6 +8,7 @@
     "build": "tsup"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@manage-skills/core": "*",
     "commander": "^12.1.0"
   },

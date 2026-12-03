@@ -8,6 +8,7 @@ import {
 } from '@manage-skills/core';
 import { appPaths, embeddingKeyGet } from '../../api/fs';
 import { createDesktopFs } from '../../api/adapter';
+import { createDesktopLocalEncoder } from './local-embedding';
 
 export interface DesktopVectors {
   vectors: Record<string, number[]>;
@@ -26,7 +27,14 @@ export async function computeDesktopVectors(records: SkillRecord[]): Promise<Des
   if (loaded.error) throw new Error(loaded.error);
   const config = getEmbeddingConfig(loaded.config);
   const apiKey = config.provider === 'remote' ? await embeddingKeyGet().catch(() => null) : undefined;
-  const provider = await createConfiguredProvider(config, { apiKey: apiKey ?? undefined });
+  const localEncoder =
+    config.provider === 'local'
+      ? await createDesktopLocalEncoder(config.local.model)
+      : undefined;
+  const provider = await createConfiguredProvider(config, {
+    apiKey: apiKey ?? undefined,
+    localEncoder,
+  });
   const result = await ensureVectors({
     fs,
     records,

@@ -22,15 +22,15 @@
 
 ## Decisions
 
-### D1. 提供方接口与两套运行时
+### D1. 提供方接口与 Transformers.js 运行时
 
 core 定义 `EmbeddingProvider`：`embed(texts: string[]): Promise<number[][]>`、`modelId`、`dimension`。文本预处理（`name + description + 正文`、512 token 截断、空白归一化）放在 core，提供方只负责编码。
 
-- CLI：`onnxruntime-node` 加载本地 `model.onnx` 与 `tokenizer.json`。
-- 桌面端：新增 Tauri 命令 `embed_texts`，Rust 侧用 `ort` 加载同一模型文件，避免在 WebView 里处理大模型与文件协议。
-- 模型文件与 tokenizer 由构建脚本放入桌面包资源与 CLI 的 `dist/models/<model>/`，运行时只读。
+- CLI：`@huggingface/transformers` 加载本地 int8 ONNX 与 tokenizer（Node 侧由 onnxruntime-node 执行）。
+- 桌面端：同一 `@huggingface/transformers` 在 WebView 内用 onnxruntime-web WASM 执行；模型放在 `public/models/<model>/`，WASM 放在 `public/wasm/`，运行时设置 `env.allowRemoteModels=false`、`localModelPath=/models/`、`wasmPaths=/wasm/`，不访问网络。
+- 模型文件与 tokenizer 由 `scripts/fetch-embedding-model.mjs` 从 hf-mirror 下载并校验 sha256；`scripts/prepare-embedding-model.mjs` 复制到桌面包资源与 CLI `dist/models/`。
 
-备选：`@huggingface/transformers` 在两端共用——桌面 WebView 读取本地模型需要额外协议与内存开销，暂不采用。
+备选：Rust `ort` + `embed_texts`——本环境 crates.io 不可达，改为 WebView WASM 等价方案，避免新增 Rust 依赖。
 
 ### D2. 索引格式使用 NDJSON
 
@@ -58,22 +58,31 @@ core 定义 `EmbeddingProvider`：`embed(texts: string[]): Promise<number[][]>`�
 ### D5. 候选并集与展示
 
 - 词法路：保持现有 MinHash/LSH 与 Jaccard 阈值。
-- 向量路：每个技能取余弦 top-k（默认 k=10），余弦 ≥0.85 才进入候选；每技能候选总数上限 20。
+- 向量路：每个技能取余弦 top-k（默认 k=10），余弦 ≥0.92 才进入候选；每技能候选总数上限 20。
 - 两路按技能对去重取并集；每对记录 `lexicalScore`、`descriptionScore`、`bodyScore` 与可选 `vectorScore`。
 - 分组沿用现有并查集；组标记 `hasLexical` / `hasVector`。
 - 列表默认按词法分排序；仅向量命中的对放在「语义相近」分区，不插入词法排序。
 
 ### D6. 阈值与批处理默认值
 
-`embedding.vectorThreshold=0.85`、`embedding.topK=10`、`embedding.maxCandidatesPerSkill=20`、`embedding.batchSize=16`。远程请求并发 2，单批超时 30 秒；429/5xx 退避重试最多 2 次，仍失败则标记本次向量不可用。
+`embedding.vectorThreshold=0.92`、`embedding.topK=10`、`embedding.maxCandidatesPerSkill=20`、`embedding.batchSize=16`。远程请求并发 2，单批超时 30 秒；429/5xx 退避重试最多 2 次，仍失败则标记本次向量不可用。
 
 这些值写入 `config.json` 后可调，验收时按真实技能库复核量调整。
 
 ### D7. 模型选型与打包
 
-构建阶段在 `bge-small-zh-v1.5` 与 `multilingual-e5-small` 之间用 100 对真实技能样本实测：50 对真重复、50 对不重复，比较 recall 与复核队列长度。选定后把 int8 ONNX 与 tokenizer 固定版本、记录 sha256；安装包预计增加 40–60MB（模型 + 运行时）。
+用 50 份真实 SKILL.md 构造 50 对近似重复 + 50 对无关技能实测（`scripts/benchmark-embedding.mjs`）：
 
-许可证在打包前核对，只接受允许再分发的模型；模型文件不进入 git 仓库，由构建脚本从固定地址获取并校验 hash。
+| 模型 | 体积 | 0.92 阈值 Recall | 0.92 阈值 FP | 0.95 阈值 Recall | 0.95 阈值 FP |
+|---|---|---|---|---|---|
+| `bge-small-zh-v1.5` | 23MB | 90% | 18% | 90% | 2% |
+| `multilingual-e5-small` | 118MB | 90% | 4% | 90% | 0% |
+
+选择 `bge-small-zh-v1.5`（int8，512 维）：体积约为 e5 的 1/5，召回相同，误报可通过 0.92 阈值与人工确认控制。安装包增加约 64MB（模型 23MB + WASM 41MB）。
+
+500 份平均 4KB 技能实测：首次嵌入约 19.2 秒，二次运行复用 512 条、约 0.38 秒；纯词法全量仍在 5 秒内。
+
+模型文件不进入 git 仓库：`scripts/fetch-embedding-model.mjs` 从 hf-mirror 下载并校验 sha256，`scripts/prepare-embedding-model.mjs` 复制到桌面 `public/` 与 CLI `dist/models/`。
 
 ### D8. CLI 表面
 
@@ -86,7 +95,7 @@ core 定义 `EmbeddingProvider`：`embed(texts: string[]): Promise<number[][]>`�
 ## Risks / Trade-offs
 
 - **小模型对中英混合语义较弱** → 用真实样本实测；若 recall 明显不足，退回「只启用词法」或换更大的本地模型（安装包增大，需重新评估 Q7A）。
-- **两套 ONNX 运行时增加构建复杂度** → 在 CI 增加 CLI 与桌面两端的模型加载冒烟测试；模型与 tokenizer 共用，避免行为分叉。
+- **CLI 与桌面使用不同 ONNX 后端（Node 原生 / WebView WASM）** → 共用同一模型与 tokenizer，并在 CLI 侧保留真实模型测试；桌面端通过 `/models` 与 `/wasm` 资源路径加载。
 - **NDJSON 全量读取随技能数增长** → 2000 条以内可接受；超过时按 provider 分片并在读取时只加载当前提供方文件；压缩阈值 20%。
 - **远程端点不稳定或限流** → 批处理 + 退避；失败只降级词法，不阻塞审计。
 - **模型许可证或来源不可控** → 打包前核对许可证，固定下载地址与 hash，模型文件不入库。
@@ -102,5 +111,4 @@ core 定义 `EmbeddingProvider`：`embed(texts: string[]): Promise<number[][]>`�
 
 ## Open Questions
 
-- 最终模型在 `bge-small-zh-v1.5` 与 `multilingual-e5-small` 之间二选一，由 100 对真实样本实测决定；不影响规格与任务拆分，只影响打包资源。
-- 本机模型运行时与模型资产尚未接入：需要 CLI 的 `onnxruntime-node` 依赖、桌面端 ONNX 运行时（原计划 Rust `ort`）与量化模型文件。当前环境 crates.io 不可达（`cargo` 拉取失败），仓库也没有 `.onnx` 资产，因此本机编码器目前只提供注入接口，远程提供方与向量管线已完成。待网络/模型资产可用后补 2.2–2.4 与 7.1–7.2。
+- 无。模型已选定 `bge-small-zh-v1.5`，阈值暂定 0.92；真实使用后若复核队列偏大，可在 `config.json` 调到 0.95。

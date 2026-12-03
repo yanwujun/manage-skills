@@ -185,7 +185,7 @@ export async function updateTargetRepoConfig(
 
 export const DEFAULT_EMBEDDING_MODEL = 'bge-small-zh-v1.5';
 export const DEFAULT_REMOTE_EMBEDDING_MODEL = 'text-embedding-v3';
-export const DEFAULT_VECTOR_THRESHOLD = 0.85;
+export const DEFAULT_VECTOR_THRESHOLD = 0.92;
 export const DEFAULT_VECTOR_TOP_K = 10;
 export const DEFAULT_MAX_CANDIDATES = 20;
 export const DEFAULT_EMBEDDING_BATCH = 16;

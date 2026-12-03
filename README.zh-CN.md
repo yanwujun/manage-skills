@@ -66,15 +66,20 @@ npx manage-skills embedding rebuild    # 按内容 hash 增量重建向量索引
 npx manage-skills audit --embedding off # 本次只用词法
 ```
 
-- 默认使用本机模型（`config.json` 的 `embedding.local.model`）；本机模型文件尚未随包提供，当前建议配置远程 OpenAI 兼容端点，未配置时自动退回词法，不影响审计。
+- 默认使用本机模型 `bge-small-zh-v1.5`（int8，512 维，约 23MB）；克隆仓库后先执行 `npm run model:fetch && npm run model:prepare`，模型会放到 `~/.manage-skills/models` / 仓库 `models/` / CLI `dist/models/`，不进入 git。
+- 本机模型未就绪时自动退回词法，不影响审计。
 - 可选远程 OpenAI 兼容端点（`embedding.provider = "remote"`，默认关闭）：默认只发送技能名称与描述，正文需显式开启；API Key 在桌面端保存到 Windows 凭据管理器，CLI 读取 `MANAGE_SKILLS_EMBEDDING_API_KEY`。
-- 向量候选与词法候选取并集；相似组同时展示词法分与向量分，仅向量命中的放在「语义相近」分区，默认排序仍按词法分。
+- 向量候选与词法候选取并集；相似组同时展示词法分与向量分，仅向量命中的放在「语义相近」分区，默认排序仍按词法分。默认余弦阈值 0.92。
 - 向量索引在 `~/.manage-skills/vectors/<provider>-<model>-<dim>.jsonl`，按模型与维度隔离，换模型需重建。
+
+## 桌面端更新
+
+桌面端「设置 → 软件更新」可检查 GitHub Releases 上的新版本，确认后自动下载签名安装包、安装并重启；开发模式与无发布版本时不会误报。首个带更新能力的版本仍需手工安装。发布与密钥配置见 [docs/release.md](./docs/release.md)。
 
 ## 隐私承诺
 
-100% 纯本地、零遥测。工具自身不发起网络请求（hub 为远程 git 仓库时仅走你本机的
-git 凭据）；`msk eval` 会显式拉起你本机的 agent CLI，由该 CLI 访问模型。报告默认
+100% 纯本地、零遥测。CLI 不发起网络请求（hub 为远程 git 仓库时仅走你本机的
+git 凭据）；桌面端仅在你主动点击「检查更新」时访问 GitHub Releases；`msk eval` 会显式拉起你本机的 agent CLI，由该 CLI 访问模型。报告默认
 脱敏——不打印技能正文，除非显式传 `--full`。
 
 ## 项目状态

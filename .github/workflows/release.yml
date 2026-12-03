@@ -1,0 +1,46 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src/apps/desktop/src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check desktop version consistency
+        run: npm run check:desktop-version
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: src/apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: manage-skills ${{ github.ref_name }}
+          releaseBody: 由标签 ${{ github.ref_name }} 触发的自动构建。安装包与更新包见下方 Assets。
+          releaseDraft: false
+          prerelease: false
+          args: --target x86_64-pc-windows-msvc

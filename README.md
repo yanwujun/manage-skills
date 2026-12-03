@@ -65,15 +65,23 @@ npx manage-skills embedding rebuild     # incremental rebuild by content hash
 npx manage-skills audit --embedding off # lexical only for this run
 ```
 
-- Uses a local model by default (`embedding.local.model` in `config.json`); local model files are not bundled yet, so configure an OpenAI-compatible remote endpoint for vector signals. Without one, similarity falls back to lexical without failing the audit.
+- Uses the local `bge-small-zh-v1.5` model by default (int8, 512-dim, ~23MB); after cloning run `npm run model:fetch && npm run model:prepare`. Model files land under `~/.manage-skills/models`, repo `models/`, or CLI `dist/models/` and are not committed.
+- If the local model is unavailable, similarity falls back to lexical without failing the audit.
 - Optional OpenAI-compatible remote endpoint (`embedding.provider = "remote"`, off by default): only skill name and description are sent unless body sending is explicitly enabled; the desktop app stores the API key in Windows Credential Manager, the CLI reads `MANAGE_SKILLS_EMBEDDING_API_KEY`.
-- Vector candidates are unioned with lexical candidates; groups show both scores, vector-only pairs appear in a separate "semantic" section, and default ordering stays lexical.
+- Vector candidates are unioned with lexical candidates; groups show both scores, vector-only pairs appear in a separate "semantic" section, and default ordering stays lexical. Default cosine threshold is 0.92.
 - Vector indexes live in `~/.manage-skills/vectors/<provider>-<model>-<dim>.jsonl`, isolated per model and dimension; switching models requires a rebuild.
+
+## Desktop updates
+
+The desktop app's Settings → Software update checks GitHub Releases, then downloads
+a signed installer, installs it and restarts. The first version with update support
+still needs a manual install. Release and signing setup: [docs/release.md](./docs/release.md).
 
 ## Privacy
 
-100% local. Zero telemetry. The tool itself makes no network calls (except your
-own git credentials when the hub is a remote repo). `msk eval` explicitly launches
+100% local. Zero telemetry. The CLI makes no network calls (except your own git
+credentials when the hub is a remote repo); the desktop app only contacts GitHub
+Releases when you explicitly check for updates. `msk eval` explicitly launches
 your local agent CLI — that CLI, not manage-skills, talks to the model. Reports are
 redacted by default — skill bodies are never printed unless you pass `--full`.
 
