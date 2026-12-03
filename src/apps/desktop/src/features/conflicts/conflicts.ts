@@ -1,30 +1,41 @@
-import type { SkillRecord } from '@manage-skills/core';
+import type { AgentId, SkillRecord } from '@manage-skills/core';
 
 export interface ConflictGroup {
+  /** Agent + 技能名组成的稳定键 */
+  key: string;
+  agent: AgentId;
   name: string;
   sides: SkillRecord[];
 }
 
-/** 按技能名聚合，内容 hash 不同的组视为同名冲突。 */
+/**
+ * 按 Agent + 技能名聚合，内容 hash 不同的组视为同名加载冲突。
+ * 跨 Agent 同名属正常重复，不进入冲突；stale 条目不参与。
+ */
 export function buildConflicts(skills: SkillRecord[]): ConflictGroup[] {
-  const byName = new Map<string, SkillRecord[]>();
+  const groups = new Map<string, { agent: AgentId; name: string; sides: SkillRecord[] }>();
 
   for (const record of skills) {
     if (record.stale) continue;
     const name = record.frontmatter.name ?? record.relativePath;
-    const list = byName.get(name);
-    if (list) list.push(record);
-    else byName.set(name, [record]);
+    const key = `${record.agent}|${name}`;
+    const group = groups.get(key);
+    if (group) group.sides.push(record);
+    else groups.set(key, { agent: record.agent, name, sides: [record] });
   }
 
-  const groups: ConflictGroup[] = [];
-  for (const [name, list] of byName) {
-    if (new Set(list.map((record) => record.hash)).size < 2) continue;
-    groups.push({
-      name,
-      sides: [...list].sort((a, b) => a.path.localeCompare(b.path)),
+  const result: ConflictGroup[] = [];
+  for (const [key, group] of groups) {
+    if (new Set(group.sides.map((record) => record.hash)).size < 2) continue;
+    result.push({
+      key,
+      agent: group.agent,
+      name: group.name,
+      sides: [...group.sides].sort((a, b) => a.path.localeCompare(b.path)),
     });
   }
 
-  return groups.sort((a, b) => a.name.localeCompare(b.name));
+  return result.sort(
+    (a, b) => a.agent.localeCompare(b.agent) || a.name.localeCompare(b.name),
+  );
 }

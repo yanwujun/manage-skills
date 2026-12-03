@@ -73,7 +73,7 @@ export function buildSyncQueue(
   const items: SyncQueueItem[] = [];
 
   for (const group of groups) {
-    const selected = selections[group.name];
+    const selected = selections[group.key] ?? selections[group.name];
     if (!selected || selected === 'skip') continue;
     const source = group.sides.find((side) => side.path === selected);
     if (!source) continue;

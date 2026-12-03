@@ -26,7 +26,7 @@ import { scanSkills, type ScanProgress } from './api/scan';
 import { scanAndSaveIndex, scanReadOnlyResourcesSafely } from './api/adapter';
 import { SkillList } from './features/catalog/SkillList';
 import { ReadOnlyView } from './features/catalog/ReadOnlyView';
-import { ConflictView } from './features/conflicts/ConflictView';
+import { SkillCompareView } from './features/compare/SkillCompareView';
 import { SimilarView } from './features/similar/SimilarView';
 import { SyncView } from './features/sync/SyncView';
 import { buildSyncQueue } from './features/sync/queue';
@@ -233,7 +233,7 @@ export default function App() {
         {view === 'skills' ? (
           <SkillList />
         ) : view === 'conflicts' ? (
-          <ConflictView />
+          <SkillCompareView />
         ) : view === 'similar' ? (
           <SimilarView />
         ) : view === 'sources' ? (

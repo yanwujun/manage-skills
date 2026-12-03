@@ -9,15 +9,15 @@ import { executeSyncQueue } from '../src/features/sync/execute';
 import { createNodeDeps } from './helpers/node-sync-deps';
 
 describe('desktop end-to-end flow (isolated temp HOME)', () => {
-  it('completes scan -> conflict select -> preview -> execute -> restore across 4 agents', async () => {
+  it('completes scan -> conflict select -> preview -> execute -> restore across 4 instances', async () => {
     const fakeHome = await mkdtemp(join(tmpdir(), 'msk-desktop-e2e-'));
     try {
       const manageSkillsDir = join(fakeHome, '.manage-skills');
       const agents = [
-        { id: 'claude-code' as const, dir: join(fakeHome, '.claude', 'skills', 'demo') },
-        { id: 'cursor' as const, dir: join(fakeHome, '.cursor', 'skills', 'demo') },
-        { id: 'codex' as const, dir: join(fakeHome, '.codex', 'skills', 'demo') },
-        { id: 'hermes' as const, dir: join(fakeHome, '.hermes', 'skills', 'demo') },
+        { id: 'claude-code' as const, instanceId: 'claude-code:global', dir: join(fakeHome, '.claude-global', 'skills', 'demo') },
+        { id: 'claude-code' as const, instanceId: 'claude-code:wsl', dir: join(fakeHome, '.claude-wsl', 'skills', 'demo') },
+        { id: 'claude-code' as const, instanceId: 'claude-code:project', dir: join(fakeHome, '.claude-project', 'skills', 'demo') },
+        { id: 'claude-code' as const, instanceId: 'claude-code:extra', dir: join(fakeHome, '.claude-extra', 'skills', 'demo') },
       ];
 
       for (const [idx, agent] of agents.entries()) {
@@ -31,7 +31,7 @@ describe('desktop end-to-end flow (isolated temp HOME)', () => {
 
       const skills: SkillRecord[] = agents.map((agent, idx) => ({
         id: `${agent.id}:demo/SKILL.md`,
-        instanceId: agent.id,
+        instanceId: agent.instanceId,
         agent: agent.id,
         root: dirname(agent.dir),
         path: join(agent.dir, 'SKILL.md'),

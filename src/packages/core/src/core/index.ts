@@ -4,6 +4,7 @@ export * from './scan.js';
 export * from './classify.js';
 export * from './write-frontmatter.js';
 export * from './audit.js';
+export * from './compare.js';
 export * from './hub.js';
 export * from './source.js';
 export * from './promotion.js';

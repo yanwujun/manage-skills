@@ -118,12 +118,12 @@ async function detectDrift(records: SkillRecord[], options: AuditBuildOptions): 
     findings.push({
       id: `drift:${name}`,
       kind: 'drift',
-      severity: 'warning',
-      title: `同名技能内容不一致：${name}`,
-      message: `${byHash.size} 个不同版本，涉及 ${group.length} 个实例`,
+      severity: 'info',
+      title: `跨根差异：${name}`,
+      message: `${byHash.size} 个不同版本，涉及 ${group.length} 个实例；跨根重复属正常情况`,
       sides,
       evidence: { hash: sides[0]?.hash, ...(diffStats ? { diffStats } : {}) },
-      suggestion: '对比两侧内容后保留其一，或用分类标注区分用途',
+      suggestion: '如需对比内容差异请使用跨根对比；同 Agent 内重名才会进入冲突处理',
       ...(diffLines ? { diffLines } : {}),
     });
   }
@@ -274,7 +274,7 @@ export async function buildAuditReport(
     counts[finding.kind] += 1;
   }
 
-  const syncable = counts.drift + counts.dup;
+  const syncable = counts.dup;
   return {
     generatedAt: (options.now ?? new Date()).toISOString(),
     total: findings.length,

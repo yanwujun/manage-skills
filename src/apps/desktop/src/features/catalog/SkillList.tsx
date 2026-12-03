@@ -1,13 +1,17 @@
-import { useMemo, useRef, useState } from 'react';
-import { Box, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Box, Button, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
 import { effectiveTags, type SkillRecord } from '@manage-skills/core';
 import { useDataStore, useUiStore } from '../../store';
 import { promoteSkillToHub } from '../sources/service';
 import { SkillCard } from './SkillCard';
+import { SkillDetailDrawer } from './SkillDetailDrawer';
 import { TagPanel } from './TagPanel';
-
-const ROW_HEIGHT = 116;
+import {
+  PAGE_SIZE_OPTIONS,
+  clampPage,
+  pageCount,
+  paginateSkills,
+} from './pagination';
 
 /** 列表筛选：关键词、来源（Agent 或 repo:<sourceId>）、状态与标签。 */
 export function filterSkills(
@@ -51,7 +55,12 @@ export function SkillList() {
   const setFilters = useUiStore((state) => state.setFilters);
   const toggleTag = useUiStore((state) => state.toggleTag);
   const clearTags = useUiStore((state) => state.clearTags);
+  const page = useUiStore((state) => state.page);
+  const pageSize = useUiStore((state) => state.pageSize);
+  const setPage = useUiStore((state) => state.setPage);
+  const setPageSize = useUiStore((state) => state.setPageSize);
   const [selected, setSelected] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [message, setMessage] = useState('');
 
   const onPromote = async (record: SkillRecord): Promise<void> => {
@@ -81,13 +90,26 @@ export function SkillList() {
     [skills, search, filters],
   );
 
-  const parentRef = useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: filtered.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 8,
-  });
+  const totalPages = pageCount(filtered.length, pageSize);
+  const currentPage = clampPage(page, filtered.length, pageSize);
+  const paged = useMemo(
+    () => paginateSkills(filtered, currentPage, pageSize),
+    [filtered, currentPage, pageSize],
+  );
+
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage);
+  }, [page, currentPage, setPage]);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: 0 });
+  }, [currentPage, pageSize]);
+
+  const selectedRecord = useMemo(
+    () => skills.find((record) => record.path === selected) ?? null,
+    [skills, selected],
+  );
 
   return (
     <Box>
@@ -145,45 +167,77 @@ export function SkillList() {
       />
 
       <Box
-        ref={parentRef}
-        sx={{ height: 'calc(100vh - 300px)', minHeight: 240, overflow: 'auto', pr: 0.5 }}
+        ref={listRef}
+        sx={{ maxHeight: 'calc(100vh - 380px)', minHeight: 240, overflow: 'auto', pr: 0.5 }}
       >
-        {filtered.length === 0 ? (
+        {paged.length === 0 ? (
           <Box sx={{ py: 6, textAlign: 'center' }}>
             <Typography variant="body2" color="text.secondary">
               没有匹配的技能
             </Typography>
           </Box>
         ) : (
-          <Box sx={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-            {virtualizer.getVirtualItems().map((item) => {
-              const record = filtered[item.index];
-              if (!record) return null;
-              return (
-                <Box
-                  key={item.key}
-                  sx={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    px: 0.25,
-                    pb: 1,
-                    transform: `translateY(${item.start}px)`,
-                  }}
-                >
-                  <SkillCard
-                    record={record}
-                    selected={selected === record.path}
-                    onSelect={() => setSelected(record.path)}
-                    onPromote={() => void onPromote(record)}
-                  />
-                </Box>
-              );
-            })}
-          </Box>
+          paged.map((record) => (
+            <Box key={record.path} sx={{ mb: 1, px: 0.25 }}>
+              <SkillCard
+                record={record}
+                selected={selected === record.path}
+                onSelect={() => {
+                  setSelected(record.path);
+                  setDetailOpen(true);
+                }}
+                onPromote={() => void onPromote(record)}
+              />
+            </Box>
+          ))
         )}
       </Box>
+
+      <Stack
+        direction="row"
+        spacing={1}
+        alignItems="center"
+        justifyContent="flex-end"
+        sx={{ mt: 1.5, flexWrap: 'wrap' }}
+      >
+        <Typography variant="body2" color="text.secondary">
+          共 {filtered.length} 条 · 第 {currentPage} / {totalPages} 页
+        </Typography>
+        <Select
+          size="small"
+          value={pageSize}
+          onChange={(event) => setPageSize(Number(event.target.value))}
+          aria-label="每页条数"
+        >
+          {PAGE_SIZE_OPTIONS.map((size) => (
+            <MenuItem key={size} value={size}>
+              {size} 条/页
+            </MenuItem>
+          ))}
+        </Select>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={currentPage <= 1}
+          onClick={() => setPage(currentPage - 1)}
+        >
+          上一页
+        </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={currentPage >= totalPages}
+          onClick={() => setPage(currentPage + 1)}
+        >
+          下一页
+        </Button>
+      </Stack>
+
+      <SkillDetailDrawer
+        record={selectedRecord}
+        open={detailOpen}
+        onClose={() => setDetailOpen(false)}
+      />
     </Box>
   );
 }

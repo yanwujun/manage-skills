@@ -54,6 +54,23 @@ describe('buildConflicts', () => {
     expect(groups).toHaveLength(0);
   });
 
+  it('跨 Agent 同名不同内容不进入冲突', () => {
+    const groups = buildConflicts([
+      record({ path: 'C:\\a\\foo\\SKILL.md', agent: 'claude-code', hash: 'h1' }),
+      record({ path: 'C:\\b\\foo\\SKILL.md', agent: 'cursor', hash: 'h2' }),
+    ]);
+    expect(groups).toHaveLength(0);
+  });
+
+  it('同 Agent 同名不同路径仍算冲突', () => {
+    const groups = buildConflicts([
+      record({ path: 'C:\\a\\foo\\SKILL.md', relativePath: 'foo/SKILL.md', hash: 'h1' }),
+      record({ path: 'C:\\a\\extra\\foo\\SKILL.md', relativePath: 'extra/foo/SKILL.md', hash: 'h2' }),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.key).toBe('claude-code|foo');
+  });
+
   it('不同名不产生冲突', () => {
     const groups = buildConflicts([
       record({ path: 'C:\\a\\foo\\SKILL.md', frontmatter: { name: 'foo' }, hash: 'h1' }),

@@ -23,7 +23,7 @@ describe('desktop <-> sync-engine plan contract', () => {
   it('produces a SyncPlan JSON object matching @manage-skills/core SyncPlan schema', () => {
     const skills = [
       record({ path: '/a/foo/SKILL.md', instanceId: 'a', agent: 'claude-code', hash: 'h1' }),
-      record({ path: '/b/foo/SKILL.md', instanceId: 'b', agent: 'cursor', hash: 'h2' }),
+      record({ path: '/b/foo/SKILL.md', instanceId: 'b', agent: 'claude-code', hash: 'h2' }),
     ];
     const queue = buildSyncQueue(skills, { foo: '/a/foo/SKILL.md' });
     const plan: SyncPlan = toSyncPlan(queue, '/hub', 'contract-plan-1');
@@ -57,7 +57,7 @@ describe('desktop <-> sync-engine plan contract', () => {
       sourceHash: 'h1',
       targetHash: 'h2',
       linkMode: 'copy',
-      agent: 'cursor',
+      agent: 'claude-code',
       status: 'pending',
     });
   });

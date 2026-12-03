@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Box,
   Button,
   Chip,
+  CircularProgress,
   Divider,
   List,
   ListItemButton,
@@ -12,14 +12,18 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { diffText } from '@manage-skills/core';
 import { useDataStore, useUiStore } from '../../store';
 import { readTextFile } from '../../api/fs';
+import { SideBySideDiff } from '../compare/SideBySideDiff';
 import { buildConflicts } from './conflicts';
 
 interface DiffState {
-  stats: { added: number; removed: number; changed: number };
-  lines?: string[];
+  key: string;
+  loading: boolean;
+  leftText: string | null;
+  rightText: string | null;
+  leftError?: string;
+  rightError?: string;
 }
 
 export function ConflictView() {
@@ -29,74 +33,65 @@ export function ConflictView() {
   const clearSelection = useUiStore((state) => state.clearSelection);
 
   const groups = useMemo(() => buildConflicts(skills), [skills]);
-  const [active, setActive] = useState(0);
-  const [diffs, setDiffs] = useState<Record<string, DiffState>>({});
-  const [error, setError] = useState('');
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [diff, setDiff] = useState<DiffState | null>(null);
 
-  const group = groups[active];
+  const group = groups.find((item) => item.key === activeKey) ?? groups[0];
 
   useEffect(() => {
     if (!group || group.sides.length < 2) return;
     const [left, right] = group.sides;
     if (!left || !right) return;
     let cancelled = false;
-    setError('');
-    void (async () => {
-      try {
-        const [a, b] = await Promise.all([readTextFile(left.path), readTextFile(right.path)]);
+    setDiff({ key: group.key, loading: true, leftText: null, rightText: null });
+    void Promise.allSettled([readTextFile(left.path), readTextFile(right.path)]).then(
+      ([leftResult, rightResult]) => {
         if (cancelled) return;
-        const result = diffText(a, b);
-        setDiffs((current) => ({ ...current, [group.name]: { stats: result.stats } }));
-      } catch {
-        if (!cancelled) setError('无法读取文件内容（路径可能未授权）');
-      }
-    })();
+        setDiff({
+          key: group.key,
+          loading: false,
+          leftText: leftResult.status === 'fulfilled' ? leftResult.value : null,
+          rightText: rightResult.status === 'fulfilled' ? rightResult.value : null,
+          ...(leftResult.status === 'rejected'
+            ? { leftError: leftResult.reason instanceof Error ? leftResult.reason.message : String(leftResult.reason) }
+            : {}),
+          ...(rightResult.status === 'rejected'
+            ? { rightError: rightResult.reason instanceof Error ? rightResult.reason.message : String(rightResult.reason) }
+            : {}),
+        });
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, [group]);
 
-  const expandDiff = async (): Promise<void> => {
-    if (!group || group.sides.length < 2) return;
-    const [left, right] = group.sides;
-    if (!left || !right) return;
-    try {
-      const [a, b] = await Promise.all([readTextFile(left.path), readTextFile(right.path)]);
-      const result = diffText(a, b, { includeLines: true, maxLines: 40 });
-      setDiffs((current) => ({ ...current, [group.name]: { stats: result.stats, lines: result.lines } }));
-      setExpanded((current) => ({ ...current, [group.name]: true }));
-    } catch {
-      setError('无法读取完整内容（路径可能未授权）');
-    }
-  };
-
   if (groups.length === 0) {
     return (
       <Box sx={{ py: 6, textAlign: 'center' }}>
         <Typography variant="body2" color="text.secondary">
-          没有同名冲突
+          没有加载冲突。跨 Agent 的同名差异请到「跨根清单」查看。
         </Typography>
       </Box>
     );
   }
 
-  const diff = group ? diffs[group.name] : undefined;
   const selectedCount = Object.keys(selections).length;
+  const currentDiff = diff && group && diff.key === group.key ? diff : null;
 
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 2 }}>
       <List dense sx={{ borderRight: 1, borderColor: 'divider', pr: 1 }}>
-        {groups.map((item, index) => (
+        {groups.map((item) => (
           <ListItemButton
-            key={item.name}
-            selected={index === active}
-            onClick={() => setActive(index)}
+            key={item.key}
+            selected={item.key === group?.key}
+            onClick={() => setActiveKey(item.key)}
             sx={{ borderRadius: 1 }}
           >
             <ListItemText
               primary={item.name}
-              secondary={`${item.sides.length} 个版本${selections[item.name] ? ' · 已选' : ''}`}
+              secondary={`${item.agent} · ${item.sides.length} 个版本${selections[item.key] ? ' · 已选' : ''}`}
             />
           </ListItemButton>
         ))}
@@ -107,19 +102,20 @@ export function ConflictView() {
           <>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
               <Typography variant="subtitle1">{group.name}</Typography>
+              <Chip size="small" label={group.agent} />
               <Chip size="small" label={`${group.sides.length} 个版本`} />
-              {selections[group.name] && (
+              {selections[group.key] && (
                 <Chip
                   size="small"
                   color="primary"
-                  label={selections[group.name] === 'skip' ? '已标记跳过' : '已选择保留'}
+                  label={selections[group.key] === 'skip' ? '已标记跳过' : '已选择保留'}
                 />
               )}
             </Stack>
 
-            <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', gap: 1.5 }}>
+            <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
               {group.sides.map((side) => (
-                <Paper key={side.path} variant="outlined" sx={{ p: 1.5, flex: 1, minWidth: 260 }}>
+                <Paper key={side.path} variant="outlined" sx={{ p: 1.5, flex: 1, minWidth: 220 }}>
                   <Stack direction="row" spacing={0.5} alignItems="center">
                     <Typography variant="caption" color="text.secondary">
                       {side.agent} · {side.instanceId}
@@ -132,14 +128,14 @@ export function ConflictView() {
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     {new Date(side.mtimeMs).toLocaleString()}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', wordBreak: 'break-all' }}>
                     {side.path}
                   </Typography>
                   <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                     <Button
                       size="small"
-                      variant={selections[group.name] === side.path ? 'contained' : 'outlined'}
-                      onClick={() => setSelection(group.name, side.path)}
+                      variant={selections[group.key] === side.path ? 'contained' : 'outlined'}
+                      onClick={() => setSelection(group.key, side.path)}
                     >
                       保留此版本
                     </Button>
@@ -148,49 +144,43 @@ export function ConflictView() {
               ))}
             </Stack>
 
-            <Divider sx={{ my: 2 }} />
+            <Divider sx={{ my: 1.5 }} />
 
-            {error && <Alert severity="warning" sx={{ mb: 1 }}>{error}</Alert>}
-            {diff ? (
-              <Stack direction="row" spacing={2} alignItems="center">
-                <Typography variant="body2">
-                  差异统计：+{diff.stats.added} -{diff.stats.removed} ~{diff.stats.changed}
+            {currentDiff?.loading && (
+              <Stack direction="row" spacing={1} alignItems="center">
+                <CircularProgress size={18} />
+                <Typography variant="body2" color="text.secondary">
+                  正在读取两侧文件…
                 </Typography>
-                <Button size="small" onClick={() => void expandDiff()}>
-                  {expanded[group.name] ? '重新载入差异' : '展开差异'}
-                </Button>
               </Stack>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                正在计算差异…
-              </Typography>
             )}
-
-            {diff?.lines && diff.lines.length > 0 && (
-              <Box
-                component="pre"
-                sx={{
-                  mt: 1,
-                  p: 1.5,
-                  bgcolor: 'action.hover',
-                  borderRadius: 1,
-                  fontSize: 12,
-                  overflow: 'auto',
-                  maxHeight: 240,
+            {currentDiff && !currentDiff.loading && group.sides[0] && group.sides[1] && (
+              <SideBySideDiff
+                left={{
+                  path: group.sides[0].path,
+                  text: currentDiff.leftText,
+                  error: currentDiff.leftError,
+                  mtimeMs: group.sides[0].mtimeMs,
+                  hash: group.sides[0].hash,
                 }}
-              >
-                {diff.lines.join('\n')}
-              </Box>
+                right={{
+                  path: group.sides[1].path,
+                  text: currentDiff.rightText,
+                  error: currentDiff.rightError,
+                  mtimeMs: group.sides[1].mtimeMs,
+                  hash: group.sides[1].hash,
+                }}
+              />
             )}
 
             <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-              <Button size="small" onClick={() => setSelection(group.name, 'skip')}>
+              <Button size="small" onClick={() => setSelection(group.key, 'skip')}>
                 标记跳过
               </Button>
               <Button
                 size="small"
-                onClick={() => clearSelection(group.name)}
-                disabled={!selections[group.name]}
+                onClick={() => clearSelection(group.key)}
+                disabled={!selections[group.key]}
               >
                 撤销选择
               </Button>

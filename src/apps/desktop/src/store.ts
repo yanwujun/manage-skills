@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { ReadOnlyResource, SkillRecord } from '@manage-skills/core';
+import type { AgentId, ReadOnlyResource, SkillRecord } from '@manage-skills/core';
+import { DEFAULT_PAGE_SIZE } from './features/catalog/pagination';
 
 export type ViewKey =
   | 'skills'
@@ -25,6 +26,15 @@ interface UiState {
   view: ViewKey;
   search: string;
   filters: UiFilters;
+  /** 技能列表当前页（会话内保留） */
+  page: number;
+  /** 技能列表每页条数（会话内保留） */
+  pageSize: number;
+  /** 技能对比视图当前 Tab */
+  compareTab: 'inventory' | 'conflicts';
+  /** 跨根清单左右 Agent */
+  compareLeftAgent: AgentId | '';
+  compareRightAgent: AgentId | '';
   /** 同名冲突或相似组的选边：技能名 -> 保留的实例路径，或 'skip' */
   selections: Record<string, string>;
   /** 改名副本归档：待归档 SKILL.md 路径 -> 保留的技能路径 */
@@ -38,6 +48,10 @@ interface UiState {
   setView: (view: ViewKey) => void;
   setSearch: (search: string) => void;
   setFilters: (filters: Partial<UiFilters>) => void;
+  setPage: (page: number) => void;
+  setPageSize: (pageSize: number) => void;
+  setCompareTab: (tab: 'inventory' | 'conflicts') => void;
+  setCompareAgents: (left: AgentId | '', right: AgentId | '') => void;
   toggleTag: (tag: string) => void;
   clearTags: () => void;
   resetFilters: () => void;
@@ -63,15 +77,25 @@ export const useUiStore = create<UiState>((set) => ({
   view: 'skills',
   search: '',
   filters: EMPTY_FILTERS,
+  page: 1,
+  pageSize: DEFAULT_PAGE_SIZE,
+  compareTab: 'inventory',
+  compareLeftAgent: '',
+  compareRightAgent: '',
   selections: {},
   archiveTargets: {},
   ignoredPairs: [],
   similarityThreshold: 0.6,
   prefsError: '',
   setView: (view) => set({ view }),
-  setSearch: (search) => set({ search }),
+  setSearch: (search) => set({ search, page: 1 }),
   setFilters: (filters) =>
-    set((state) => ({ filters: { ...state.filters, ...filters } })),
+    set((state) => ({ filters: { ...state.filters, ...filters }, page: 1 })),
+  setPage: (page) => set({ page: Math.max(1, Math.floor(page) || 1) }),
+  setPageSize: (pageSize) => set({ pageSize, page: 1 }),
+  setCompareTab: (compareTab) => set({ compareTab }),
+  setCompareAgents: (compareLeftAgent, compareRightAgent) =>
+    set({ compareLeftAgent, compareRightAgent }),
   toggleTag: (tag) =>
     set((state) => {
       const has = state.filters.tags.includes(tag);
@@ -82,10 +106,11 @@ export const useUiStore = create<UiState>((set) => ({
             ? state.filters.tags.filter((item) => item !== tag)
             : [...state.filters.tags, tag],
         },
+        page: 1,
       };
     }),
   clearTags: () =>
-    set((state) => ({ filters: { ...state.filters, tags: [] } })),
+    set((state) => ({ filters: { ...state.filters, tags: [] }, page: 1 })),
   resetFilters: () => set({ filters: EMPTY_FILTERS }),
   setSelection: (name, value) =>
     set((state) => ({ selections: { ...state.selections, [name]: value } })),
@@ -127,7 +152,7 @@ export const VIEW_LABELS: Record<ViewKey, string> = {
   mcp: 'MCP',
   hooks: 'Hooks',
   subagents: '子代理',
-  conflicts: '同名冲突',
+  conflicts: '技能对比',
   similar: '相似组',
   sources: '来源审阅',
   sync: '同步队列',

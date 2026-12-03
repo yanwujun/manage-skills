@@ -16,11 +16,24 @@ export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardPr
     <Paper
       variant="outlined"
       onClick={onSelect}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
       sx={{
         p: 1.5,
         cursor: 'pointer',
-        borderColor: selected ? 'primary.main' : undefined,
-        '&:hover': { borderColor: 'primary.light' },
+        borderColor: selected ? 'primary.main' : 'var(--msk-border-default)',
+        boxShadow: selected ? '0 0 0 1px var(--msk-status-info)' : 'none',
+        transition: 'border-color 0.15s, background-color 0.15s',
+        '&:hover': {
+          borderColor: 'var(--msk-border-strong)',
+          bgcolor: 'action.hover',
+        },
       }}
     >
       <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>

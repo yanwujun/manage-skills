@@ -1,3 +1,125 @@
+export type SideBySideKind = 'same' | 'added' | 'removed' | 'changed';
+
+export interface SideBySideCell {
+  /** 1 起始行号 */
+  lineNo: number;
+  text: string;
+}
+
+export interface SideBySideRow {
+  left?: SideBySideCell;
+  right?: SideBySideCell;
+  kind: SideBySideKind;
+}
+
+/** 超过该行数时退化为按行号比较，避免 O(n²) 内存。 */
+const SIDE_BY_SIDE_LIMIT = 2000;
+
+function positionalRows(left: string[], right: string[]): SideBySideRow[] {
+  const rows: SideBySideRow[] = [];
+  const max = Math.max(left.length, right.length);
+  for (let index = 0; index < max; index += 1) {
+    const a = left[index];
+    const b = right[index];
+    const lineNo = index + 1;
+    if (a !== undefined && b !== undefined) {
+      rows.push({
+        left: { lineNo, text: a },
+        right: { lineNo, text: b },
+        kind: a === b ? 'same' : 'changed',
+      });
+    } else if (a !== undefined) {
+      rows.push({ left: { lineNo, text: a }, kind: 'removed' });
+    } else {
+      rows.push({ right: { lineNo, text: b! }, kind: 'added' });
+    }
+  }
+  return rows;
+}
+
+/**
+ * 左右逐行对齐的差异结果：用 LCS 找出相同行作为锚点，
+ * 未匹配区间内左右都有内容时配对为 changed，仅一侧为 added/removed。
+ */
+export function diffSideBySide(before: string, after: string): SideBySideRow[] {
+  const left = splitLines(before);
+  const right = splitLines(after);
+
+  if (left.length > SIDE_BY_SIDE_LIMIT || right.length > SIDE_BY_SIDE_LIMIT) {
+    return positionalRows(left, right);
+  }
+
+  const n = left.length;
+  const m = right.length;
+  const dp: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const row = dp[i]!;
+    const next = dp[i + 1]!;
+    for (let j = m - 1; j >= 0; j -= 1) {
+      row[j] =
+        left[i] === right[j]
+          ? (next[j + 1] ?? 0) + 1
+          : Math.max(next[j] ?? 0, row[j + 1] ?? 0);
+    }
+  }
+
+  const matches: Array<[number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (left[i] === right[j]) {
+      matches.push([i, j]);
+      i += 1;
+      j += 1;
+    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+
+  const rows: SideBySideRow[] = [];
+  let prevLeft = 0;
+  let prevRight = 0;
+
+  const pushGap = (leftEnd: number, rightEnd: number): void => {
+    const gapLeft = leftEnd - prevLeft;
+    const gapRight = rightEnd - prevRight;
+    const size = Math.max(gapLeft, gapRight);
+    for (let offset = 0; offset < size; offset += 1) {
+      const aIndex = prevLeft + offset;
+      const bIndex = prevRight + offset;
+      const a = aIndex < leftEnd ? left[aIndex] : undefined;
+      const b = bIndex < rightEnd ? right[bIndex] : undefined;
+      if (a !== undefined && b !== undefined) {
+        rows.push({
+          left: { lineNo: aIndex + 1, text: a },
+          right: { lineNo: bIndex + 1, text: b },
+          kind: 'changed',
+        });
+      } else if (a !== undefined) {
+        rows.push({ left: { lineNo: aIndex + 1, text: a }, kind: 'removed' });
+      } else if (b !== undefined) {
+        rows.push({ right: { lineNo: bIndex + 1, text: b }, kind: 'added' });
+      }
+    }
+  };
+
+  for (const [matchLeft, matchRight] of matches) {
+    pushGap(matchLeft, matchRight);
+    rows.push({
+      left: { lineNo: matchLeft + 1, text: left[matchLeft]! },
+      right: { lineNo: matchRight + 1, text: right[matchRight]! },
+      kind: 'same',
+    });
+    prevLeft = matchLeft + 1;
+    prevRight = matchRight + 1;
+  }
+  pushGap(n, m);
+
+  return rows;
+}
+
 export interface TextDiffStats {
   added: number;
   removed: number;

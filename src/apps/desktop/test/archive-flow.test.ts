@@ -57,8 +57,8 @@ describe('改名副本归档（队列构建，纯函数不写盘）', () => {
   });
 
   it('同一路径已有同步写入时不叠加归档', () => {
-    const keep = record('/s/demo/SKILL.md', 'demo', 'h1', 'claude-code');
-    const other = record('/s/other/SKILL.md', 'demo', 'h2', 'cursor');
+    const keep = { ...record('/s/demo/SKILL.md', 'demo', 'h1', 'claude-code'), instanceId: 'claude' };
+    const other = { ...record('/s/other/SKILL.md', 'demo', 'h2', 'claude-code'), instanceId: 'cursor' };
     const queue = buildSyncQueue([keep, other], { demo: keep.path }, { [other.path]: keep.path });
     expect(queue.map((item) => item.action)).toEqual(['update']);
   });
@@ -72,9 +72,9 @@ describe('改名副本归档（队列构建，纯函数不写盘）', () => {
   });
 
   it('失败条目保留在队列中：同名技能仍有未结算条目时不清理选边', () => {
-    const keep = record('/s/demo-claude/SKILL.md', 'demo', 'h1', 'claude-code');
-    const cursorCopy = record('/s/demo-cursor/SKILL.md', 'demo', 'h2', 'cursor');
-    const codexCopy = record('/s/demo-codex/SKILL.md', 'demo', 'h3', 'codex');
+    const keep = { ...record('/s/demo-claude/SKILL.md', 'demo', 'h1', 'claude-code'), instanceId: 'claude' };
+    const cursorCopy = { ...record('/s/demo-cursor/SKILL.md', 'demo', 'h2', 'claude-code'), instanceId: 'cursor' };
+    const codexCopy = { ...record('/s/demo-codex/SKILL.md', 'demo', 'h3', 'claude-code'), instanceId: 'codex' };
     const selections = { demo: keep.path };
     const queue = buildSyncQueue([keep, cursorCopy, codexCopy], selections);
     expect(queue).toHaveLength(2);
