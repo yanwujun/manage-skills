@@ -16,7 +16,6 @@ import { appPaths, listAllowedRoots, removeRoot, type AppPaths } from '../../api
 import { useUiStore } from '../../store';
 import { SourceSettings } from '../sources/SourceSettings';
 import { EmbeddingSettings } from './EmbeddingSettings';
-import { UpdateSection } from '../update/UpdateSection';
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -95,8 +94,6 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
           <Typography variant="body2">应用版本：{paths?.version ?? '—'}</Typography>
         </Stack>
       </Section>
-
-      <UpdateSection />
 
       <Section title="已授权扫描根">
         {roots.length === 0 ? (
