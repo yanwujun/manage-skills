@@ -28,6 +28,30 @@ export function hubCacheDir(home: string): string {
   return joinPath(home, '.manage-skills', 'cache', 'hub');
 }
 
+export function sourcesCacheDir(home: string): string {
+  return joinPath(home, '.manage-skills', 'cache', 'sources');
+}
+
+export function sourceCacheDir(home: string, sourceId: string): string {
+  return joinPath(sourcesCacheDir(home), sourceId);
+}
+
+export function sourcesStatePath(home: string): string {
+  return joinPath(home, '.manage-skills', 'sources-state.json');
+}
+
+export function targetRootDir(home: string): string {
+  return joinPath(home, '.manage-skills', 'target');
+}
+
+export function promotionsPath(home: string): string {
+  return joinPath(home, '.manage-skills', 'promotions.json');
+}
+
+export function vectorsDir(home: string): string {
+  return joinPath(home, '.manage-skills', 'vectors');
+}
+
 export function plansDir(home: string): string {
   return joinPath(home, '.manage-skills', 'plans');
 }

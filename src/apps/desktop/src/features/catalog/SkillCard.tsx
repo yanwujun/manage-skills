@@ -1,13 +1,14 @@
-import { Chip, Paper, Stack, Typography } from '@mui/material';
+import { Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import { effectiveTags, type SkillRecord } from '@manage-skills/core';
 
 export interface SkillCardProps {
   record: SkillRecord;
   selected: boolean;
   onSelect: () => void;
+  onPromote?: () => void;
 }
 
-export function SkillCard({ record, selected, onSelect }: SkillCardProps) {
+export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardProps) {
   const name = record.frontmatter.name ?? record.relativePath;
   const tags = effectiveTags(record);
 
@@ -26,6 +27,22 @@ export function SkillCard({ record, selected, onSelect }: SkillCardProps) {
         <Typography variant="subtitle2">{name}</Typography>
         {record.status === 'invalid' && <Chip size="small" color="error" label="invalid" />}
         {record.stale && <Chip size="small" label="stale" />}
+        {record.unreviewed && <Chip size="small" color="warning" label="unreviewed" />}
+        {record.origin === 'source' && (
+          <Chip size="small" color="info" variant="outlined" label={record.sourceLabel ?? record.sourceId ?? 'source'} />
+        )}
+        {onPromote && (
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={(event) => {
+              event.stopPropagation();
+              onPromote();
+            }}
+          >
+            提升到 hub
+          </Button>
+        )}
         {record.link === 'symlink' && <Chip size="small" color="info" label="symlink" />}
         {record.frontmatter.category && (
           <Chip size="small" color="secondary" variant="outlined" label={record.frontmatter.category} />
@@ -37,7 +54,7 @@ export function SkillCard({ record, selected, onSelect }: SkillCardProps) {
       </Typography>
 
       <Stack direction="row" spacing={0.5} sx={{ mt: 0.75, flexWrap: 'wrap', gap: 0.5 }}>
-        <Chip size="small" variant="outlined" label={record.agent} />
+        <Chip size="small" variant="outlined" label={record.origin === 'source' ? 'source' : record.agent} />
         <Chip size="small" variant="outlined" label={record.link === 'symlink' ? 'symlink' : 'copy'} />
         {tags.map((tag) => (
           <Chip key={tag} size="small" variant="outlined" label={tag} />

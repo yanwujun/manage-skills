@@ -1,8 +1,16 @@
 import {
   discoverInstances,
+  buildSourceRecords,
+  getSourcesConfig,
+  joinPath,
+  loadConfig,
+  loadIndex,
+  loadSourcesState,
   refreshIndex,
   scanInstances,
   scanReadOnlyResources,
+  scanSourceRepo,
+  sourceIdFor,
   type FileSystem,
   type PlatformEnv,
   type ReadOnlyResource,
@@ -55,6 +63,44 @@ export async function scanAndSaveIndex(): Promise<{ skills: SkillRecord[]; scann
 
   const instances = discoverInstances(env, {});
   const records = await scanInstances(fs, instances);
+
+  const loadedConfig = await loadConfig(fs, paths.config);
+  const sources = getSourcesConfig(loadedConfig.config);
+  const sourceState = await loadSourcesState(fs, joinPath(paths.manageSkillsDir, 'sources-state.json'));
+  const scannedSourceIds = new Set<string>();
+  for (const source of sources) {
+    if (source.enabled === false) continue;
+    const id = sourceIdFor(source.url, source.id);
+    const state = sourceState.state.sources[id];
+    if (!state?.confirmed) continue;
+    const cacheDir = joinPath(paths.manageSkillsDir, 'cache', 'sources', id);
+    const stat = await fs.stat(cacheDir).catch(() => null);
+    if (!stat?.isDirectory) continue;
+    try {
+      const scan = await scanSourceRepo(fs, cacheDir, { maxSkills: source.maxSkills ?? 1000 });
+      records.push(
+        ...buildSourceRecords(
+          { id, url: source.url, label: source.label },
+          cacheDir,
+          scan.skills,
+          scan.license,
+          state,
+        ),
+      );
+      scannedSourceIds.add(id);
+    } catch {
+      // 单个源扫描失败时保留旧索引，不影响本机技能
+    }
+  }
+
+  const previous = await loadIndex(fs, paths.index);
+  for (const record of previous.index?.skills ?? []) {
+    if (!record.sourceId || scannedSourceIds.has(record.sourceId)) continue;
+    if (sources.some((source) => sourceIdFor(source.url, source.id) === record.sourceId)) {
+      records.push(record);
+    }
+  }
+
   const index = await refreshIndex(fs, paths.index, records);
 
   return { skills: index.skills, scanned: records.length };

@@ -195,3 +195,50 @@ describe('资源类型约束', () => {
     ).rejects.toThrow('不支持同步的资源类型');
   });
 });
+describe('只读来源与未审技能过滤', () => {
+  it('源技能与未审技能不进入计划，并在预演中报告', async () => {
+    const fs = hubFs();
+    const claudeTarget: AgentInstance = {
+      id: 'claude',
+      agent: 'claude-code',
+      root: '/home/dev/.claude/skills',
+      scope: 'global',
+      os: 'linux',
+    };
+    const plan = await buildSyncPlan(fs.fs, '/hub', [
+      spoke('alpha', {
+        origin: 'source',
+        sourceId: 'src-a',
+        sourceUrl: 'https://github.com/a/skills.git',
+        hash: 'other',
+      }),
+      spoke('beta', { unreviewed: true, hash: 'other' }),
+    ], {
+      targets: [claudeTarget],
+      now: new Date('2026-12-02T00:00:00Z'),
+    });
+
+    expect(plan.items.map((item) => item.skillName)).toEqual(['delta']);
+    expect(plan.excluded).toEqual({
+      source: 1,
+      unreviewed: 1,
+      names: ['alpha', 'beta'],
+    });
+    const preview = previewSyncPlan(plan);
+    expect(preview.lines[0]).toContain('[排除]');
+    expect(preview.lines[0]).toContain('alpha');
+    expect(validateSyncPlan(plan)).toEqual([]);
+  });
+
+  it('审阅后可正常进入计划', async () => {
+    const fs = hubFs();
+    const plan = await buildSyncPlan(fs.fs, '/hub', [
+      spoke('beta', { unreviewed: false, hash: 'other' }),
+    ], {
+      targets: [cursorTarget],
+      now: new Date('2026-12-02T00:00:00Z'),
+    });
+    expect(plan.excluded).toBeUndefined();
+    expect(plan.items.map((item) => item.skillName)).toContain('beta');
+  });
+});

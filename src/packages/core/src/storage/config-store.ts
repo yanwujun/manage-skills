@@ -1,6 +1,12 @@
 import { dirName } from '../utils/path.js';
 import type { FileSystem, FileSystemReader } from '../utils/fs.js';
-import type { ManageSkillsConfig } from '../types/index.js';
+import type {
+  EmbeddingConfig,
+  ManageSkillsConfig,
+  RemoteEmbeddingConfig,
+  SourceConfig,
+  TargetRepoConfig,
+} from '../types/index.js';
 
 /** 默认展示阈值（与 computeSimilarity 保持一致）。 */
 export const DEFAULT_SHOW_THRESHOLD = 0.6;
@@ -89,3 +95,197 @@ export async function updateSimilarityPrefs(
   await fs.writeTextFileAtomic(path, `${JSON.stringify(config, null, 2)}\n`);
   return normalized;
 }
+
+/** 远程 git 地址：带协议头（含 file://）或以 git@ 开头的 scp 形式。 */
+export function isValidGitUrl(value: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^git@/.test(value);
+}
+
+/**
+ * 读取源仓库列表并做规范化：
+ * - 过滤缺少 url 或 URL 非法的条目；
+ * - 按 URL 去重（保留首个）；
+ * - 缺省 enabled 为 true，非法 maxSkills 丢弃。
+ */
+export function getSourcesConfig(config: ManageSkillsConfig): SourceConfig[] {
+  const raw = Array.isArray(config.sources) ? config.sources : [];
+  const seen = new Set<string>();
+  const sources: SourceConfig[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const url = typeof item.url === 'string' ? item.url.trim() : '';
+    if (!url || !isValidGitUrl(url) || seen.has(url)) continue;
+    seen.add(url);
+    const source: SourceConfig = { url };
+    if (typeof item.id === 'string' && item.id.trim()) source.id = item.id.trim();
+    if (typeof item.label === 'string' && item.label.trim()) source.label = item.label.trim();
+    if (typeof item.enabled === 'boolean') source.enabled = item.enabled;
+    if (
+      typeof item.maxSkills === 'number' &&
+      Number.isInteger(item.maxSkills) &&
+      item.maxSkills > 0
+    ) {
+      source.maxSkills = item.maxSkills;
+    }
+    sources.push(source);
+  }
+  return sources;
+}
+
+/** 读取目标仓库配置；缺失或 URL 非法时返回 null。 */
+export function getTargetRepoConfig(config: ManageSkillsConfig): TargetRepoConfig | null {
+  const raw = config.targetRepo;
+  if (!raw || typeof raw !== 'object') return null;
+  const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+  if (!url || !isValidGitUrl(url)) return null;
+  const target: TargetRepoConfig = { url };
+  if (typeof raw.localPath === 'string' && raw.localPath.trim()) {
+    target.localPath = raw.localPath.trim();
+  }
+  return target;
+}
+
+/** 原子写回源仓库列表，保留 config.json 中的其它字段。 */
+export async function updateSourcesConfig(
+  fs: FileSystem,
+  path: string,
+  sources: SourceConfig[],
+): Promise<SourceConfig[]> {
+  const loaded = await loadConfig(fs, path);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原文件`);
+  const config: ManageSkillsConfig = {
+    ...loaded.config,
+    sources: getSourcesConfig({ sources }),
+  };
+  await fs.mkdirp(dirName(path));
+  await fs.writeTextFileAtomic(path, `${JSON.stringify(config, null, 2)}\n`);
+  return getSourcesConfig(config);
+}
+
+/** 原子写回目标仓库配置；传 null 表示移除。 */
+export async function updateTargetRepoConfig(
+  fs: FileSystem,
+  path: string,
+  targetRepo: TargetRepoConfig | null,
+): Promise<TargetRepoConfig | null> {
+  const loaded = await loadConfig(fs, path);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原文件`);
+  const config: ManageSkillsConfig = { ...loaded.config };
+  if (targetRepo) {
+    const normalized = getTargetRepoConfig({ targetRepo });
+    if (!normalized) throw new Error(`目标仓库 URL 非法：${targetRepo.url}`);
+    config.targetRepo = normalized;
+  } else {
+    delete config.targetRepo;
+  }
+  await fs.mkdirp(dirName(path));
+  await fs.writeTextFileAtomic(path, `${JSON.stringify(config, null, 2)}\n`);
+  return config.targetRepo ?? null;
+}
+
+export const DEFAULT_EMBEDDING_MODEL = 'bge-small-zh-v1.5';
+export const DEFAULT_REMOTE_EMBEDDING_MODEL = 'text-embedding-v3';
+export const DEFAULT_VECTOR_THRESHOLD = 0.85;
+export const DEFAULT_VECTOR_TOP_K = 10;
+export const DEFAULT_MAX_CANDIDATES = 20;
+export const DEFAULT_EMBEDDING_BATCH = 16;
+
+export interface NormalizedEmbeddingConfig {
+  provider: 'local' | 'remote';
+  local: { model: string; modelDir?: string };
+  remote: {
+    enabled: boolean;
+    baseUrl: string;
+    model: string;
+    apiKeyRef?: string;
+    headers?: Record<string, string>;
+    sendBody: boolean;
+    batchSize: number;
+  };
+  vectorThreshold: number;
+  topK: number;
+  maxCandidatesPerSkill: number;
+  batchSize: number;
+}
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function stringRecord(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const result: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string') result[key] = item;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+/** 读取并规范化向量配置；缺省本机模型、远程关闭。 */
+export function getEmbeddingConfig(config: ManageSkillsConfig): NormalizedEmbeddingConfig {
+  const raw = config.embedding ?? {};
+  const local = raw.local ?? {};
+  const remote = raw.remote ?? {};
+  const provider = raw.provider === 'remote' ? 'remote' : 'local';
+  return {
+    provider,
+    local: {
+      model:
+        typeof local.model === 'string' && local.model.trim()
+          ? local.model.trim()
+          : DEFAULT_EMBEDDING_MODEL,
+      ...(typeof local.modelDir === 'string' && local.modelDir.trim()
+        ? { modelDir: local.modelDir.trim() }
+        : {}),
+    },
+    remote: {
+      enabled: remote.enabled === true,
+      baseUrl: typeof remote.baseUrl === 'string' ? remote.baseUrl.trim() : '',
+      model:
+        typeof remote.model === 'string' && remote.model.trim()
+          ? remote.model.trim()
+          : DEFAULT_REMOTE_EMBEDDING_MODEL,
+      ...(typeof remote.apiKeyRef === 'string' && remote.apiKeyRef.trim()
+        ? { apiKeyRef: remote.apiKeyRef.trim() }
+        : {}),
+      ...(stringRecord(remote.headers) ? { headers: stringRecord(remote.headers) } : {}),
+      sendBody: remote.sendBody === true,
+      batchSize: Math.round(clampNumber(remote.batchSize, DEFAULT_EMBEDDING_BATCH, 1, 128)),
+    },
+    vectorThreshold: clampNumber(raw.vectorThreshold, DEFAULT_VECTOR_THRESHOLD, 0.1, 1),
+    topK: Math.round(clampNumber(raw.topK, DEFAULT_VECTOR_TOP_K, 1, 100)),
+    maxCandidatesPerSkill: Math.round(
+      clampNumber(raw.maxCandidatesPerSkill, DEFAULT_MAX_CANDIDATES, 1, 500),
+    ),
+    batchSize: Math.round(clampNumber(raw.batchSize, DEFAULT_EMBEDDING_BATCH, 1, 128)),
+  };
+}
+
+/** 合并更新向量配置；缺少的字段保留原值。 */
+export async function updateEmbeddingConfig(
+  fs: FileSystem,
+  path: string,
+  patch: EmbeddingConfig,
+): Promise<NormalizedEmbeddingConfig> {
+  const loaded = await loadConfig(fs, path);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原文件`);
+  const current = loaded.config.embedding ?? {};
+  const next: EmbeddingConfig = {
+    ...current,
+    ...patch,
+    ...(current.local || patch.local
+      ? { local: { ...(current.local ?? {}), ...(patch.local ?? {}) } }
+      : {}),
+    ...(current.remote || patch.remote
+      ? { remote: { ...(current.remote ?? {}), ...(patch.remote ?? {}) } }
+      : {}),
+  };
+  const config: ManageSkillsConfig = { ...loaded.config, embedding: next };
+  const normalized = getEmbeddingConfig(config);
+  await fs.mkdirp(dirName(path));
+  await fs.writeTextFileAtomic(path, `${JSON.stringify(config, null, 2)}\n`);
+  return normalized;
+}
+
+export type { RemoteEmbeddingConfig };

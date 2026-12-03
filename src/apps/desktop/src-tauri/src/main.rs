@@ -4,15 +4,145 @@ mod path_policy;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use path_policy::{join, normalize_str, resolve_path, split_parent, Policy, MANAGE_DIR};
+use path_policy::{
+    is_under_manage_subdir, join, normalize_str, resolve_path, split_parent, Policy, MANAGE_DIR,
+};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Windows 凭据管理器（Advapi32 CredWrite/CredRead/CredDelete），避免新增 crate 依赖。
+#[cfg(windows)]
+mod cred {
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+
+    const CRED_TYPE_GENERIC: u32 = 1;
+    const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
+    const ERROR_NOT_FOUND: i32 = 1168;
+
+    #[repr(C)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    #[repr(C)]
+    struct CredentialW {
+        flags: u32,
+        type_: u32,
+        target_name: *mut u16,
+        comment: *mut u16,
+        last_written: FileTime,
+        credential_blob_size: u32,
+        credential_blob: *mut u8,
+        persist: u32,
+        attribute_count: u32,
+        attributes: *mut c_void,
+        target_alias: *mut u16,
+        user_name: *mut u16,
+    }
+
+    #[link(name = "Advapi32")]
+    extern "system" {
+        fn CredWriteW(credential: *const CredentialW, flags: u32) -> i32;
+        fn CredReadW(
+            target_name: *const u16,
+            type_: u32,
+            flags: u32,
+            credential: *mut *mut CredentialW,
+        ) -> i32;
+        fn CredDeleteW(target_name: *const u16, type_: u32, flags: u32) -> i32;
+        fn CredFree(buffer: *mut c_void);
+    }
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(Some(0)).collect()
+    }
+
+    pub fn set(target: &str, user: &str, secret: &str) -> Result<(), String> {
+        let mut target = wide(target);
+        let mut user = wide(user);
+        let mut blob = secret.as_bytes().to_vec();
+        let credential = CredentialW {
+            flags: 0,
+            type_: CRED_TYPE_GENERIC,
+            target_name: target.as_mut_ptr(),
+            comment: null_mut(),
+            last_written: FileTime { low: 0, high: 0 },
+            credential_blob_size: blob.len() as u32,
+            credential_blob: blob.as_mut_ptr(),
+            persist: CRED_PERSIST_LOCAL_MACHINE,
+            attribute_count: 0,
+            attributes: null_mut(),
+            target_alias: null_mut(),
+            user_name: user.as_mut_ptr(),
+        };
+        let ok = unsafe { CredWriteW(&credential, 0) };
+        if ok == 0 {
+            return Err(format!(
+                "写入 Windows 凭据失败：{}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn get(target: &str) -> Result<Option<String>, String> {
+        let target = wide(target);
+        let mut pointer: *mut CredentialW = null_mut();
+        let ok = unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut pointer) };
+        if ok == 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() == Some(ERROR_NOT_FOUND) {
+                return Ok(None);
+            }
+            return Err(format!("读取 Windows 凭据失败：{error}"));
+        }
+        let credential = unsafe { &*pointer };
+        let bytes = unsafe {
+            std::slice::from_raw_parts(
+                credential.credential_blob,
+                credential.credential_blob_size as usize,
+            )
+        };
+        let secret = String::from_utf8_lossy(bytes).into_owned();
+        unsafe { CredFree(pointer as *mut c_void) };
+        Ok(Some(secret))
+    }
+
+    pub fn clear(target: &str) -> Result<(), String> {
+        let target = wide(target);
+        let ok = unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
+        if ok == 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() == Some(ERROR_NOT_FOUND) {
+                return Ok(());
+            }
+            return Err(format!("删除 Windows 凭据失败：{error}"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+mod cred {
+    pub fn set(_target: &str, _user: &str, _secret: &str) -> Result<(), String> {
+        Err("当前平台不支持 Windows 凭据管理器".to_string())
+    }
+    pub fn get(_target: &str) -> Result<Option<String>, String> {
+        Err("当前平台不支持 Windows 凭据管理器".to_string())
+    }
+    pub fn clear(_target: &str) -> Result<(), String> {
+        Err("当前平台不支持 Windows 凭据管理器".to_string())
+    }
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -362,6 +492,244 @@ fn remove_file(path: String, state: State<AppState>) -> Result<(), String> {
     }
 }
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct GitStatus {
+    branch: String,
+    dirty: usize,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct CopyDirResult {
+    files: usize,
+}
+
+fn authorize_source_cache(state: &AppState, path: &str) -> Result<(), String> {
+    let home = state.home.to_string_lossy();
+    if !is_under_manage_subdir(path, &home, "cache/sources") {
+        return Err(format!("源缓存路径必须在 ~/.manage-skills/cache/sources 下：{path}"));
+    }
+    authorize_create_dir(state, path)
+}
+
+fn authorize_target_clone(state: &AppState, path: &str) -> Result<(), String> {
+    let home = state.home.to_string_lossy();
+    if !is_under_manage_subdir(path, &home, "target") {
+        // 允许用户把目标 clone 放在 ~/.manage-skills 下其它位置，但仍拒绝写出 manage 目录
+        if !is_under_manage_subdir(path, &home, "") {
+            return Err(format!("目标仓库路径必须在 ~/.manage-skills 下：{path}"));
+        }
+    }
+    authorize_create_dir(state, path)
+}
+
+fn is_safe_rev(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.starts_with('-')
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '^' | '~' | '/'))
+}
+
+fn run_git(args: &[String]) -> Result<std::process::Output, String> {
+    let output = Command::new("git")
+        .args(args)
+        .output()
+        .map_err(|error| format!("无法执行 git：{error}"))?;
+    if output.status.success() {
+        Ok(output)
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if stderr.is_empty() {
+            format!("git 命令失败：{:?}", args)
+        } else {
+            stderr
+        })
+    }
+}
+
+#[tauri::command]
+fn git_source_clone(url: String, dir: String, state: State<AppState>) -> Result<(), String> {
+    if url.trim().is_empty() {
+        return Err("git 地址不能为空".to_string());
+    }
+    authorize_source_cache(&state, &dir)?;
+    if Path::new(&dir).exists() {
+        return Err(format!("目录已存在：{dir}"));
+    }
+    if let Some(parent) = Path::new(&dir).parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    run_git(&[
+        "clone".to_string(),
+        "--".to_string(),
+        url,
+        dir,
+    ])
+    .map(|_| ())
+}
+
+#[tauri::command]
+fn git_source_pull(dir: String, state: State<AppState>) -> Result<(), String> {
+    authorize_source_cache(&state, &dir)?;
+    run_git(&[
+        "-C".to_string(),
+        dir,
+        "pull".to_string(),
+        "--ff-only".to_string(),
+    ])
+    .map(|_| ())
+}
+
+#[tauri::command]
+fn git_source_head(dir: String, state: State<AppState>) -> Result<String, String> {
+    authorize_source_cache(&state, &dir)?;
+    let output = run_git(&[
+        "-C".to_string(),
+        dir,
+        "rev-parse".to_string(),
+        "HEAD".to_string(),
+    ])?;
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+#[tauri::command]
+fn git_source_diff(
+    dir: String,
+    from: String,
+    to: String,
+    state: State<AppState>,
+) -> Result<Vec<String>, String> {
+    authorize_source_cache(&state, &dir)?;
+    if !is_safe_rev(&from) || !is_safe_rev(&to) {
+        return Err("非法的 revision 参数".to_string());
+    }
+    let output = run_git(&[
+        "-C".to_string(),
+        dir,
+        "diff".to_string(),
+        "--name-only".to_string(),
+        from,
+        to,
+    ])?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect())
+}
+
+#[tauri::command]
+fn git_status(dir: String, state: State<AppState>) -> Result<GitStatus, String> {
+    authorize_read(&state, &dir)?;
+    let branch = run_git(&[
+        "-C".to_string(),
+        dir.clone(),
+        "rev-parse".to_string(),
+        "--abbrev-ref".to_string(),
+        "HEAD".to_string(),
+    ])?;
+    let status = run_git(&["-C".to_string(), dir, "status".to_string(), "--porcelain".to_string()])?;
+    Ok(GitStatus {
+        branch: String::from_utf8_lossy(&branch.stdout).trim().to_string(),
+        dirty: String::from_utf8_lossy(&status.stdout)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count(),
+    })
+}
+
+fn copy_dir_recursive(from: &Path, to: &Path) -> Result<usize, String> {
+    fs::create_dir_all(to).map_err(|error| error.to_string())?;
+    let mut files = 0usize;
+    for entry in fs::read_dir(from).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let meta = fs::symlink_metadata(entry.path()).map_err(|error| error.to_string())?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let target = to.join(entry.file_name());
+        if meta.is_dir() {
+            files += copy_dir_recursive(&entry.path(), &target)?;
+        } else if meta.is_file() {
+            fs::copy(entry.path(), &target).map_err(|error| error.to_string())?;
+            files += 1;
+        }
+    }
+    Ok(files)
+}
+
+#[tauri::command]
+fn copy_dir(
+    from: String,
+    to: String,
+    replace: bool,
+    state: State<AppState>,
+) -> Result<CopyDirResult, String> {
+    authorize_read(&state, &from)?;
+    authorize_target_clone(&state, &to)?;
+    let to_path = Path::new(&to);
+    let parent = to_path
+        .parent()
+        .ok_or_else(|| format!("目标目录没有父目录：{to}"))?;
+    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".tmp-{}-{seq}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let files = copy_dir_recursive(Path::new(&from), &tmp)?;
+
+    let mut backup: Option<PathBuf> = None;
+    if replace && to_path.exists() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|item| item.as_millis())
+            .unwrap_or(0);
+        let backup_dir = state
+            .home
+            .join(MANAGE_DIR)
+            .join("backups")
+            .join(format!("promote-{stamp}"));
+        fs::create_dir_all(&backup_dir).map_err(|error| error.to_string())?;
+        let name = to_path
+            .file_name()
+            .map(|item| item.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "skill".to_string());
+        let target = backup_dir.join(name);
+        fs::rename(to_path, &target).map_err(|error| error.to_string())?;
+        backup = Some(target);
+    }
+
+    if let Err(error) = fs::rename(&tmp, to_path) {
+        if let Some(target) = &backup {
+            let _ = fs::rename(target, to_path);
+        }
+        let _ = fs::remove_dir_all(&tmp);
+        return Err(error.to_string());
+    }
+    Ok(CopyDirResult { files })
+}
+
+const EMBEDDING_KEY_TARGET: &str = "manage-skills:embedding-api-key";
+const EMBEDDING_KEY_USER: &str = "embedding-api-key";
+
+#[tauri::command]
+fn embedding_key_set(key: String) -> Result<(), String> {
+    cred::set(EMBEDDING_KEY_TARGET, EMBEDDING_KEY_USER, &key)
+}
+
+#[tauri::command]
+fn embedding_key_get() -> Result<Option<String>, String> {
+    cred::get(EMBEDDING_KEY_TARGET)
+}
+
+#[tauri::command]
+fn embedding_key_clear() -> Result<(), String> {
+    cred::clear(EMBEDDING_KEY_TARGET)
+}
+
 fn main() {
     let home = home_dir();
     let settings_path = home.join(MANAGE_DIR).join("desktop-settings.json");
@@ -387,7 +755,16 @@ fn main() {
             write_text_file_atomic,
             create_dir,
             copy_file,
-            remove_file
+            remove_file,
+            git_source_clone,
+            git_source_pull,
+            git_source_head,
+            git_source_diff,
+            git_status,
+            copy_dir,
+            embedding_key_set,
+            embedding_key_get,
+            embedding_key_clear
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

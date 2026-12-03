@@ -3,6 +3,29 @@ import { sha256Hex } from '../utils/sha256.js';
 import { utf8Encode } from '../utils/encoding.js';
 import type { FileSystemReader } from '../utils/fs.js';
 import type { SkillRecord } from '../types/index.js';
+import { cosineSimilarity } from './embedding/text.js';
+import { ensureVectors } from './embedding/service.js';
+import type { EmbeddingProvider } from './embedding/provider.js';
+
+export interface SimilarityVectorOptions {
+  /** 现场计算向量时使用；与 precomputed 二选一 */
+  provider?: EmbeddingProvider;
+  providerKind?: 'local' | 'remote';
+  /** 已由宿主计算好的向量（桌面端 Worker 场景） */
+  precomputed?: {
+    vectors: Map<string, number[]>;
+    modelId: string;
+    dimension: number;
+  };
+  /** 向量目录；缺省只在内存计算 */
+  storeDir?: string;
+  /** 是否把正文发送给提供方（远程默认 false，本机默认 true） */
+  sendBody?: boolean;
+  threshold?: number;
+  topK?: number;
+  maxCandidatesPerSkill?: number;
+  batchSize?: number;
+}
 
 export interface SimilarityOptions {
   /** 高置信阈值（默认 0.8） */
@@ -17,6 +40,8 @@ export interface SimilarityOptions {
   ignoredPairs?: Iterable<string>;
   /** 缓存文件路径；提供时命中新鲜缓存则跳过计算 */
   cachePath?: string;
+  /** 向量信号；提供时与词法候选取并集 */
+  vector?: SimilarityVectorOptions;
 }
 
 export interface SimilarityPair {
@@ -25,6 +50,10 @@ export interface SimilarityPair {
   score: number;
   descriptionScore: number;
   bodyScore: number;
+  /** 向量余弦分；未启用或不可用时缺省 */
+  vectorScore?: number;
+  /** 该对由哪路信号产生 */
+  signals?: 'lexical' | 'vector' | 'both';
 }
 
 export interface SimilarityGroup {
@@ -34,12 +63,23 @@ export interface SimilarityGroup {
   /** 组内并非全部两两相似 */
   chained: boolean;
   pairs: SimilarityPair[];
+  /** 组由词法信号产生 */
+  hasLexical?: boolean;
+  /** 组包含向量信号 */
+  hasVector?: boolean;
 }
 
 export interface SimilarityResult {
   groups: SimilarityGroup[];
   highConfidence: SimilarityGroup[];
   cached: boolean;
+  /** 仅由向量命中、词法低于展示阈值的分组 */
+  semanticGroups?: SimilarityGroup[];
+  /** 向量信号不可用时的原因 */
+  vectorError?: string;
+  /** 本次使用的向量模型与维度 */
+  vectorModel?: string;
+  vectorDimension?: number;
 }
 
 const CJK = /[一-鿿]/;
@@ -344,6 +384,7 @@ export async function computeSimilarity(
   const descriptionWeight = options.descriptionWeight ?? 2;
   const maxFeatures = options.maxFeatures ?? 512;
   const ignored = new Set(options.ignoredPairs ?? []);
+  const vector = options.vector;
 
   const digest = sourceDigest(records);
   const prefs = similarityPrefsDigest({
@@ -351,7 +392,8 @@ export async function computeSimilarity(
     showThreshold,
     highThreshold,
   });
-  if (options.cachePath) {
+  // 启用向量时不做相似组缓存：缓存结构不包含向量分组，避免返回缺少向量信号的旧结果。
+  if (!vector && options.cachePath) {
     const cache = await loadSimilarityCache(fs, options.cachePath);
     const cachePrefs = cache?.prefsDigest ?? DEFAULT_PREFS_DIGEST;
     if (cache && cache.sourceDigest === digest && cachePrefs === prefs) {
@@ -391,6 +433,7 @@ export async function computeSimilarity(
   }
 
   const pairs: SimilarityPair[] = [];
+  const pairMap = new Map<string, SimilarityPair>();
   for (const key of candidatePairs) {
     const [aIndex, bIndex] = key.split(':').map(Number) as [number, number];
     const a = prepared[aIndex];
@@ -401,17 +444,129 @@ export async function computeSimilarity(
     const score = weightedJaccard(a.combined, b.combined);
     if (score < showThreshold) continue;
 
-    pairs.push({
+    const pair: SimilarityPair = {
       a: a.id,
       b: b.id,
       score,
       descriptionScore: weightedJaccard(a.description, b.description),
       bodyScore: weightedJaccard(a.body, b.body),
-    });
+      signals: 'lexical',
+    };
+    pairs.push(pair);
+    pairMap.set(pairKey(a.id, b.id), pair);
   }
 
-  const groups = buildGroups(pairs, showThreshold);
-  if (options.cachePath && isWritableFs(fs)) {
+  const semanticPairs: SimilarityPair[] = [];
+  let vectorError: string | undefined;
+  let vectorModel: string | undefined;
+  let vectorDimension: number | undefined;
+  if (vector) {
+    try {
+      let vectorMap: Map<string, number[]>;
+      let dimension: number;
+      if (vector.precomputed) {
+        vectorMap = vector.precomputed.vectors;
+        dimension = vector.precomputed.dimension;
+        vectorModel = vector.precomputed.modelId;
+      } else if (vector.provider) {
+        const embedded = await ensureVectors({
+          fs,
+          records,
+          provider: vector.provider,
+          providerKind: vector.providerKind ?? 'local',
+          storeDir: vector.storeDir,
+          sendBody: vector.sendBody ?? true,
+          batchSize: vector.batchSize,
+        });
+        vectorMap = embedded.vectors;
+        dimension = embedded.dimension;
+        vectorModel = vector.provider.modelId;
+      } else {
+        throw new Error('向量选项缺少 provider 或 precomputed');
+      }
+      vectorDimension = dimension;
+      const threshold = vector.threshold ?? 0.85;
+      const topK = vector.topK ?? 10;
+      const maxPerSkill = vector.maxCandidatesPerSkill ?? 20;
+
+      const candidates: Array<{ a: Prepared; b: Prepared; score: number }> = [];
+      for (let i = 0; i < prepared.length; i += 1) {
+        for (let j = i + 1; j < prepared.length; j += 1) {
+          const a = prepared[i]!;
+          const b = prepared[j]!;
+          const va = vectorMap.get(a.id);
+          const vb = vectorMap.get(b.id);
+          if (!va || !vb) continue;
+          const score = cosineSimilarity(va, vb);
+          if (score >= threshold) candidates.push({ a, b, score });
+        }
+      }
+      candidates.sort((left, right) => right.score - left.score);
+
+      const counts = new Map<string, number>();
+      for (const candidate of candidates) {
+        const { a, b, score } = candidate;
+        if (ignored.has(pairKey(a.id, b.id))) continue;
+        const countA = counts.get(a.id) ?? 0;
+        const countB = counts.get(b.id) ?? 0;
+        if (countA >= topK || countB >= topK) continue;
+        if (countA >= maxPerSkill || countB >= maxPerSkill) continue;
+        counts.set(a.id, countA + 1);
+        counts.set(b.id, countB + 1);
+
+        const key = pairKey(a.id, b.id);
+        const existing = pairMap.get(key);
+        if (existing) {
+          existing.vectorScore = score;
+          existing.signals = 'both';
+          continue;
+        }
+
+        const lexical = weightedJaccard(a.combined, b.combined);
+        const descriptionScore = weightedJaccard(a.description, b.description);
+        const bodyScore = weightedJaccard(a.body, b.body);
+        if (lexical >= showThreshold) {
+          const pair: SimilarityPair = {
+            a: a.id,
+            b: b.id,
+            score: lexical,
+            descriptionScore,
+            bodyScore,
+            vectorScore: score,
+            signals: 'both',
+          };
+          pairs.push(pair);
+          pairMap.set(key, pair);
+        } else {
+          semanticPairs.push({
+            a: a.id,
+            b: b.id,
+            score,
+            descriptionScore,
+            bodyScore,
+            vectorScore: score,
+            signals: 'vector',
+          });
+        }
+      }
+    } catch (error) {
+      vectorError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  const groups = buildGroups(pairs, showThreshold).map((group) => ({
+    ...group,
+    hasLexical: true,
+    hasVector: group.pairs.some((pair) => pair.vectorScore !== undefined),
+  }));
+  const semanticGroups = semanticPairs.length
+    ? buildGroups(semanticPairs, vector?.threshold ?? 0.85).map((group) => ({
+        ...group,
+        hasLexical: false,
+        hasVector: true,
+      }))
+    : [];
+  if (!vector && options.cachePath && isWritableFs(fs)) {
     await saveSimilarityCache(fs, options.cachePath, {
       schemaVersion: 1,
       sourceDigest: digest,
@@ -424,5 +579,9 @@ export async function computeSimilarity(
     groups,
     highConfidence: groups.filter((group) => group.score >= highThreshold),
     cached: false,
+    ...(semanticGroups.length ? { semanticGroups } : {}),
+    ...(vectorError ? { vectorError } : {}),
+    ...(vectorModel ? { vectorModel } : {}),
+    ...(vectorDimension ? { vectorDimension } : {}),
   };
 }

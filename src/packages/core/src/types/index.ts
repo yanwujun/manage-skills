@@ -59,6 +59,60 @@ export interface SimilarityPrefsConfig {
   showThreshold?: number;
 }
 
+/** 一个远程技能源仓库。 */
+export interface SourceConfig {
+  /** 显式 source-id；缺省按 URL 生成 */
+  id?: string;
+  url: string;
+  label?: string;
+  enabled?: boolean;
+  /** 单源最多索引的技能数，缺省 1000 */
+  maxSkills?: number;
+}
+
+/** 目标权威仓库：只写本地 clone，由用户手动提交与推送。 */
+export interface TargetRepoConfig {
+  url: string;
+  /** 本地 clone 路径；缺省 `~/.manage-skills/target/<repo-name>` */
+  localPath?: string;
+}
+
+/** 本机嵌入模型配置。 */
+export interface LocalEmbeddingConfig {
+  /** 索引键使用的模型名 */
+  model?: string;
+  /** 模型目录；缺省 `~/.manage-skills/models/<model>` */
+  modelDir?: string;
+}
+
+/** 远程 OpenAI 兼容嵌入端点配置。 */
+export interface RemoteEmbeddingConfig {
+  enabled?: boolean;
+  baseUrl?: string;
+  model?: string;
+  /** 凭据管理器中的引用名；实际密钥由宿主解析 */
+  apiKeyRef?: string;
+  headers?: Record<string, string>;
+  /** 是否允许外发技能正文；默认 false，只发名称与描述 */
+  sendBody?: boolean;
+  batchSize?: number;
+}
+
+/** 向量嵌入配置。 */
+export interface EmbeddingConfig {
+  provider?: 'local' | 'remote';
+  local?: LocalEmbeddingConfig;
+  remote?: RemoteEmbeddingConfig;
+  /** 向量余弦阈值（默认 0.85） */
+  vectorThreshold?: number;
+  /** 每技能向量 top-k（默认 10） */
+  topK?: number;
+  /** 每技能候选总数上限（默认 20） */
+  maxCandidatesPerSkill?: number;
+  /** 批处理大小（默认 16） */
+  batchSize?: number;
+}
+
 /** `~/.manage-skills/config.json` 的结构。 */
 export interface ManageSkillsConfig {
   scanRoots?: ScanRootConfig[];
@@ -68,6 +122,12 @@ export interface ManageSkillsConfig {
   evalRunner?: EvalRunnerConfig;
   /** 相似度偏好（双端共享） */
   similarity?: SimilarityPrefsConfig;
+  /** 多个只读源仓库 */
+  sources?: SourceConfig[];
+  /** 目标权威仓库 */
+  targetRepo?: TargetRepoConfig;
+  /** 向量嵌入配置 */
+  embedding?: EmbeddingConfig;
 }
 
 /** SKILL.md frontmatter 中会被索引的字段。 */
@@ -118,6 +178,20 @@ export interface SkillRecord {
   link?: 'symlink';
   /** 符号链接指向的目标不存在 */
   linkBroken?: boolean;
+  /** 技能来源：本机 Agent 或只读源仓库 */
+  origin?: 'local' | 'source';
+  /** 来源仓库的 source-id（origin 为 source 时存在） */
+  sourceId?: string;
+  /** 来源仓库 URL（origin 为 source 时存在） */
+  sourceUrl?: string;
+  /** 来源仓库展示名 */
+  sourceLabel?: string;
+  /** 相对上次确认版本有变化，尚未审阅 */
+  unreviewed?: boolean;
+  /** 上次确认时的技能目录内容 hash */
+  reviewedHash?: string;
+  /** 来源仓库声明的许可证 */
+  license?: string;
 }
 
 /** `~/.manage-skills/index.json` 的结构。 */

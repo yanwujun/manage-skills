@@ -40,6 +40,37 @@ npx manage-skills eval compare pdf-toolkit --runs 1 --yes
 用例放在 `<技能目录>/evals/cases.json`；通过率差值 ≥10 个百分点判「优化有效 / 变差」。
 详见 [docs/eval.md](./docs/eval.md)。
 
+## 源仓库与目标库
+
+```bash
+npx manage-skills source add <git-url> --confirm   # 首次接入并确认
+npx manage-skills source list                      # 查看拉取状态
+npx manage-skills source pull [source-id]          # 手动快进拉取
+npx manage-skills source review <source-id> --confirm [--skip <目录>]
+npx manage-skills source remove <source-id>
+npx manage-skills target set <git-url> [--path <目录>]
+npx manage-skills promote <技能名> [--path <SKILL.md>]
+npx manage-skills target status
+```
+
+- 源仓库只读，按 URL 缓存到 `~/.manage-skills/cache/sources/<source-id>/`，不会写入 Agent 目录。
+- 上游新增或修改的技能标 `unreviewed`，未审技能不会进入任何同步计划；`source review` 按技能展示文件变更，可跳过个别技能。
+- `promote` 只把已审技能写入目标仓库本地 clone 的 `kept/`，同名不同来源追加 `--<source-id>`；工具**不**执行 commit / push。
+- 配置写在 `~/.manage-skills/config.json` 的 `sources` 与 `targetRepo`，状态写在 `sources-state.json`。
+
+## 向量相似度
+
+```bash
+npx manage-skills embedding status     # 查看提供方、模型、向量文件
+npx manage-skills embedding rebuild    # 按内容 hash 增量重建向量索引
+npx manage-skills audit --embedding off # 本次只用词法
+```
+
+- 默认使用本机模型（`config.json` 的 `embedding.local.model`）；本机模型文件尚未随包提供，当前建议配置远程 OpenAI 兼容端点，未配置时自动退回词法，不影响审计。
+- 可选远程 OpenAI 兼容端点（`embedding.provider = "remote"`，默认关闭）：默认只发送技能名称与描述，正文需显式开启；API Key 在桌面端保存到 Windows 凭据管理器，CLI 读取 `MANAGE_SKILLS_EMBEDDING_API_KEY`。
+- 向量候选与词法候选取并集；相似组同时展示词法分与向量分，仅向量命中的放在「语义相近」分区，默认排序仍按词法分。
+- 向量索引在 `~/.manage-skills/vectors/<provider>-<model>-<dim>.jsonl`，按模型与维度隔离，换模型需重建。
+
 ## 隐私承诺
 
 100% 纯本地、零遥测。工具自身不发起网络请求（hub 为远程 git 仓库时仅走你本机的

@@ -39,6 +39,37 @@ npx manage-skills eval compare pdf-toolkit --runs 1 --yes
 Cases live in `<skill>/evals/cases.json`; pass rate differences of 10 percentage
 points or more count as improved / regressed. See [docs/eval.md](./docs/eval.md).
 
+## Sources and target hub
+
+```bash
+npx manage-skills source add <git-url> --confirm   # first import + confirm
+npx manage-skills source list                      # pull status
+npx manage-skills source pull [source-id]          # manual fast-forward pull
+npx manage-skills source review <source-id> --confirm [--skip <dir>]
+npx manage-skills source remove <source-id>
+npx manage-skills target set <git-url> [--path <dir>]
+npx manage-skills promote <skill> [--path <SKILL.md>]
+npx manage-skills target status
+```
+
+- Sources are read-only and cached per URL under `~/.manage-skills/cache/sources/<source-id>/`; nothing is written into agent directories.
+- Skills changed upstream are marked `unreviewed` and never enter a sync plan until reviewed; `source review` shows file-level changes per skill and lets you skip individual ones.
+- `promote` writes only reviewed skills into `kept/` of the target repo's local clone; name collisions across sources get a `--<source-id>` suffix. The tool never commits or pushes.
+- Config lives in `sources` and `targetRepo` in `~/.manage-skills/config.json`; state lives in `sources-state.json`.
+
+## Vector similarity
+
+```bash
+npx manage-skills embedding status      # provider, model, vector files
+npx manage-skills embedding rebuild     # incremental rebuild by content hash
+npx manage-skills audit --embedding off # lexical only for this run
+```
+
+- Uses a local model by default (`embedding.local.model` in `config.json`); local model files are not bundled yet, so configure an OpenAI-compatible remote endpoint for vector signals. Without one, similarity falls back to lexical without failing the audit.
+- Optional OpenAI-compatible remote endpoint (`embedding.provider = "remote"`, off by default): only skill name and description are sent unless body sending is explicitly enabled; the desktop app stores the API key in Windows Credential Manager, the CLI reads `MANAGE_SKILLS_EMBEDDING_API_KEY`.
+- Vector candidates are unioned with lexical candidates; groups show both scores, vector-only pairs appear in a separate "semantic" section, and default ordering stays lexical.
+- Vector indexes live in `~/.manage-skills/vectors/<provider>-<model>-<dim>.jsonl`, isolated per model and dimension; switching models requires a rebuild.
+
 ## Privacy
 
 100% local. Zero telemetry. The tool itself makes no network calls (except your

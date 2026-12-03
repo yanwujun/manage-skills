@@ -14,6 +14,8 @@ import {
 } from '@mui/material';
 import { appPaths, listAllowedRoots, removeRoot, type AppPaths } from '../../api/fs';
 import { useUiStore } from '../../store';
+import { SourceSettings } from '../sources/SourceSettings';
+import { EmbeddingSettings } from './EmbeddingSettings';
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -31,7 +33,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** 设置页：数据目录与版本、已授权扫描根、相似度阈值与已忽略对。无同步/编辑占位文案。 */
-export function SettingsView() {
+export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }) {
   const threshold = useUiStore((state) => state.similarityThreshold);
   const setThreshold = useUiStore((state) => state.setSimilarityThreshold);
   const ignoredPairs = useUiStore((state) => state.ignoredPairs);
@@ -79,6 +81,10 @@ export function SettingsView() {
     <Stack spacing={2}>
       {error && <Alert severity="error">{error}</Alert>}
       {prefsError && <Alert severity="warning">{prefsError}</Alert>}
+
+      <SourceSettings onIndexChanged={onIndexChanged} />
+
+      <EmbeddingSettings />
 
       <Section title="基本信息">
         <Stack spacing={0.5}>

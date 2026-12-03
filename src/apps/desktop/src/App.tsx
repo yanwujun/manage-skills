@@ -29,14 +29,17 @@ import { ReadOnlyView } from './features/catalog/ReadOnlyView';
 import { ConflictView } from './features/conflicts/ConflictView';
 import { SimilarView } from './features/similar/SimilarView';
 import { SyncView } from './features/sync/SyncView';
+import { buildSyncQueue } from './features/sync/queue';
 import { SettingsView } from './features/settings/SettingsView';
+import { SourceReviewView } from './features/sources/SourceReviewView';
+import { pullDueSources } from './features/sources/service';
 import { loadSharedPrefs, startSharedPrefsAutoSave } from './features/settings/prefs-sync';
 
 const SAMPLE = '---\nname: demo\ndescription: 解析样例\n---\n\n正文内容';
 
 const NAV_GROUPS: Array<{ title: string; views: ViewKey[] }> = [
   { title: '资源', views: ['skills', 'commands', 'memory', 'mcp', 'hooks', 'subagents'] },
-  { title: '治理', views: ['conflicts', 'similar', 'sync'] },
+  { title: '治理', views: ['conflicts', 'similar', 'sources', 'sync'] },
   { title: '系统', views: ['settings'] },
 ];
 
@@ -51,6 +54,7 @@ export default function App() {
   const view = useUiStore((state) => state.view);
   const setView = useUiStore((state) => state.setView);
   const selections = useUiStore((state) => state.selections);
+  const archiveTargets = useUiStore((state) => state.archiveTargets);
   const skills = useDataStore((state) => state.skills);
   const setSkills = useDataStore((state) => state.setSkills);
   const readOnlyResources = useDataStore((state) => state.readOnlyResources);
@@ -109,6 +113,23 @@ export default function App() {
     return stopAutoSave;
   }, []);
 
+  useEffect(() => {
+    // 启动时检查到期源，并在运行期间每小时复查；后台执行不阻塞浏览
+    const run = (): void => {
+      void pullDueSources(false)
+        .then((outcomes) => {
+          if (outcomes.some((item) => item.updated)) void load();
+        })
+        .catch(() => undefined);
+    };
+    const timer = window.setTimeout(run, 3000);
+    const interval = window.setInterval(run, 60 * 60 * 1000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+    };
+  }, []);
+
   const onScan = async (): Promise<void> => {
     setScan({ scanned: 0, found: 0, done: false });
     try {
@@ -140,7 +161,8 @@ export default function App() {
   const counts: Partial<Record<ViewKey, number>> = {
     skills: skills.length,
     ...resourceCounts,
-    sync: Object.keys(selections).length,
+    // 角标 = 实际待执行条目数（与同步队列页一致），而不是选边数量
+    sync: buildSyncQueue(skills, selections, archiveTargets).length,
   };
 
   return (
@@ -214,10 +236,12 @@ export default function App() {
           <ConflictView />
         ) : view === 'similar' ? (
           <SimilarView />
+        ) : view === 'sources' ? (
+          <SourceReviewView onIndexChanged={() => void load()} />
         ) : view === 'sync' ? (
           <SyncView />
         ) : view === 'settings' ? (
-          <SettingsView />
+          <SettingsView onIndexChanged={() => void load()} />
         ) : isReadOnlyView(view) ? (
           <ReadOnlyView kind={view} title={VIEW_LABELS[view]} />
         ) : null}

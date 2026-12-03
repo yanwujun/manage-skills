@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AgentId, ReadOnlyResource, SkillRecord } from '@manage-skills/core';
+import type { ReadOnlyResource, SkillRecord } from '@manage-skills/core';
 
 export type ViewKey =
   | 'skills'
@@ -10,11 +10,13 @@ export type ViewKey =
   | 'subagents'
   | 'conflicts'
   | 'similar'
+  | 'sources'
   | 'sync'
   | 'settings';
 
 export interface UiFilters {
-  source: AgentId | '';
+  /** Agent 名，或 `repo:<sourceId>` 表示某个只读来源 */
+  source: string;
   state: '' | 'ok' | 'invalid' | 'stale' | 'drift';
   tags: string[];
 }
@@ -127,6 +129,7 @@ export const VIEW_LABELS: Record<ViewKey, string> = {
   subagents: '子代理',
   conflicts: '同名冲突',
   similar: '相似组',
+  sources: '来源审阅',
   sync: '同步队列',
   settings: '设置',
 };

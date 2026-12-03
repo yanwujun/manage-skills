@@ -47,3 +47,27 @@ export const createDir = (path: string): Promise<void> => invoke('create_dir', {
 export const copyFile = (from: string, to: string): Promise<void> =>
   invoke('copy_file', { from, to });
 export const removeFile = (path: string): Promise<void> => invoke('remove_file', { path });
+
+export interface GitStatusInfo {
+  branch: string;
+  dirty: number;
+}
+
+export const gitSourceClone = (url: string, dir: string): Promise<void> =>
+  invoke('git_source_clone', { url, dir });
+export const gitSourcePull = (dir: string): Promise<void> =>
+  invoke('git_source_pull', { dir });
+export const gitSourceHead = (dir: string): Promise<string> =>
+  invoke<string>('git_source_head', { dir });
+export const gitSourceDiff = (dir: string, from: string, to: string): Promise<string[]> =>
+  invoke<string[]>('git_source_diff', { dir, from, to });
+export const gitStatus = (dir: string): Promise<GitStatusInfo> =>
+  invoke<GitStatusInfo>('git_status', { dir });
+export const copyDir = (from: string, to: string, replace: boolean): Promise<{ files: number }> =>
+  invoke('copy_dir', { from, to, replace });
+
+export const embeddingKeySet = (key: string): Promise<void> =>
+  invoke('embedding_key_set', { key });
+export const embeddingKeyGet = (): Promise<string | null> =>
+  invoke<string | null>('embedding_key_get');
+export const embeddingKeyClear = (): Promise<void> => invoke('embedding_key_clear');

@@ -5,7 +5,7 @@ import { joinPath, baseName } from '../utils/path.js';
 import type { FileSystemReader } from '../utils/fs.js';
 import type { AgentId, SkillRecord } from '../types/index.js';
 
-export type HubLayout = 'root' | 'skills';
+export type HubLayout = 'root' | 'skills' | 'kept';
 
 export interface HubSkill {
   name: string;
@@ -83,11 +83,16 @@ async function readHubSkill(
   };
 }
 
-/** 识别 hub 布局并扫描其中全部技能（`<name>/SKILL.md` 或 `skills/<name>/SKILL.md`）。 */
+/** 识别 hub 布局并扫描其中全部技能（`<name>/SKILL.md`、`skills/<name>/SKILL.md` 或 `kept/<name>/SKILL.md`）。 */
 export async function scanHub(fs: FileSystemReader, hubRoot: string): Promise<HubScanResult> {
   const skillsDir = joinPath(hubRoot, 'skills');
-  const layout: HubLayout = (await isDirectory(fs, skillsDir)) ? 'skills' : 'root';
-  const scanRoot = layout === 'skills' ? skillsDir : hubRoot;
+  const keptDir = joinPath(hubRoot, 'kept');
+  const layout: HubLayout = (await isDirectory(fs, skillsDir))
+    ? 'skills'
+    : (await isDirectory(fs, keptDir))
+      ? 'kept'
+      : 'root';
+  const scanRoot = layout === 'skills' ? skillsDir : layout === 'kept' ? keptDir : hubRoot;
 
   const entries = await fs.readDir(scanRoot);
   const skills: HubSkill[] = [];
@@ -225,6 +230,19 @@ export function isRemoteHub(hub: string): boolean {
 export interface GitRunner {
   clone(url: string, targetDir: string): Promise<void>;
   pull?(dir: string): Promise<void>;
+  /** 当前 HEAD commit；源仓库审阅需要 */
+  head?(dir: string): Promise<string>;
+  /** 两个 commit 之间变更的文件路径；源仓库审阅需要 */
+  diffNames?(dir: string, from: string, to: string): Promise<string[]>;
+  /** 工作区状态：当前分支与未提交文件数 */
+  status?(dir: string): Promise<{ branch: string; dirty: number }>;
+}
+
+/** 源仓库需要的完整 git 能力。 */
+export interface SourceGitRunner extends GitRunner {
+  pull(dir: string): Promise<void>;
+  head(dir: string): Promise<string>;
+  diffNames(dir: string, from: string, to: string): Promise<string[]>;
 }
 
 export interface ResolveHubOptions {

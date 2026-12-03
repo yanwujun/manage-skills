@@ -1,19 +1,31 @@
 import {
+  buildSourceRecords,
   detectHistoryChanges,
   discoverInstances,
   findVersionDrifts,
+  getSourcesConfig,
   loadHistory,
   loadIndex,
+  loadSourcesState,
   mergeScan,
   persistHistoryEntries,
   resolveScanRoots,
   saveIndex,
   scanInstances,
+  scanSourceRepo,
+  sourceIdFor,
   type ManageSkillsConfig,
 } from '@manage-skills/core';
 import { createNodeFs } from '../io/node-fs.js';
 import { createPlatformEnv } from '../io/env.js';
-import { blobsDir, configPath, historyPath, indexPath } from '../io/paths.js';
+import {
+  blobsDir,
+  configPath,
+  historyPath,
+  indexPath,
+  sourceCacheDir,
+  sourcesStatePath,
+} from '../io/paths.js';
 
 export interface ScanOptions {
   cwd?: string;
@@ -46,6 +58,54 @@ export async function runScan(options: ScanOptions): Promise<number> {
   if (loaded.error) {
     console.error(`索引不可用：${loaded.error}`);
     return 2;
+  }
+
+  const sources = getSourcesConfig(config);
+  const sourceState = await loadSourcesState(fs, sourcesStatePath(env.homedir));
+  if (sourceState.error) console.error(`[warn] ${sourceState.error}`);
+  const scannedSourceIds = new Set<string>();
+  for (const source of sources) {
+    if (source.enabled === false) continue;
+    const sourceId = sourceIdFor(source.url, source.id);
+    const state = sourceState.state.sources[sourceId];
+    if (!state?.confirmed) continue;
+    const cacheDir = sourceCacheDir(env.homedir, sourceId);
+    const stat = await fs.stat(cacheDir);
+    if (!stat?.isDirectory) {
+      console.error(`[warn] 源缓存不存在，保留旧索引：${sourceId}`);
+      continue;
+    }
+    try {
+      const scan = await scanSourceRepo(fs, cacheDir, {
+        maxSkills: source.maxSkills ?? 1000,
+      });
+      for (const warning of scan.warnings) console.error(`[warn] ${sourceId}: ${warning}`);
+      records.push(
+        ...buildSourceRecords(
+          { id: sourceId, url: source.url, label: source.label },
+          cacheDir,
+          scan.skills,
+          scan.license,
+          state,
+        ),
+      );
+      scannedSourceIds.add(sourceId);
+    } catch (error) {
+      console.error(
+        `[warn] 源扫描失败，保留旧索引：${sourceId}（${
+          error instanceof Error ? error.message : String(error)
+        }）`,
+      );
+    }
+  }
+
+  // 本次未成功扫描的源沿用旧索引条目，避免被 mergeScan 误标 stale。
+  for (const record of loaded.index?.skills ?? []) {
+    if (!record.sourceId || scannedSourceIds.has(record.sourceId)) continue;
+    const stillConfigured = sources.some(
+      (source) => sourceIdFor(source.url, source.id) === record.sourceId,
+    );
+    if (stillConfigured) records.push(record);
   }
 
   const index = mergeScan(loaded.index, records);

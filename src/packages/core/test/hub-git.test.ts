@@ -48,11 +48,11 @@ beforeAll(async () => {
 
   bareRepo = join(workDir, 'hub.git');
   await git(['clone', '--bare', source, bareRepo]);
-});
+}, 60_000);
 
 afterAll(async () => {
-  await rm(workDir, { recursive: true, force: true });
-});
+  await rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}, 60_000);
 
 describe('远程 hub 访问', () => {
   it('经 git clone 到缓存目录后可扫描', async () => {

@@ -1,20 +1,30 @@
 import {
   buildAuditReport,
   computeSimilarity,
+  getEmbeddingConfig,
   getSimilarityPrefs,
   joinPath,
   loadConfig,
   loadHistory,
   loadIndex,
   renderAuditMarkdown,
+  type SimilarityVectorOptions,
 } from '@manage-skills/core';
 import { createNodeFs } from '../io/node-fs.js';
 import { createPlatformEnv } from '../io/env.js';
-import { configPath, historyPath, indexPath, manageSkillsDir } from '../io/paths.js';
+import { createCliEmbeddingProvider } from '../io/embedding.js';
+import {
+  configPath,
+  historyPath,
+  indexPath,
+  manageSkillsDir,
+  vectorsDir,
+} from '../io/paths.js';
 
 export interface AuditOptions {
   full?: boolean;
   json?: boolean;
+  embedding?: string;
 }
 
 export async function runAudit(options: AuditOptions): Promise<number> {
@@ -31,11 +41,38 @@ export async function runAudit(options: AuditOptions): Promise<number> {
   if (configLoaded.error) console.error(`[warn] ${configLoaded.error}，已使用默认相似度偏好`);
   const prefs = getSimilarityPrefs(configLoaded.config);
 
+  let vector: SimilarityVectorOptions | undefined;
+  if (options.embedding !== 'off') {
+    const embeddingConfig = getEmbeddingConfig(configLoaded.config);
+    try {
+      const embedding = await createCliEmbeddingProvider(embeddingConfig);
+      vector = {
+        provider: embedding.provider,
+        providerKind: embedding.providerKind,
+        storeDir: vectorsDir(env.homedir),
+        sendBody: embedding.sendBody,
+        threshold: embeddingConfig.vectorThreshold,
+        topK: embeddingConfig.topK,
+        maxCandidatesPerSkill: embeddingConfig.maxCandidatesPerSkill,
+        batchSize: embeddingConfig.batchSize,
+      };
+    } catch (error) {
+      console.error(
+        `[warn] 向量信号不可用，按词法计算：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   const similarity = await computeSimilarity(fs, loaded.index.skills, {
     cachePath: joinPath(manageSkillsDir(env.homedir), 'similarity.json'),
     ignoredPairs: prefs.ignoredPairs,
     showThreshold: prefs.showThreshold,
+    ...(vector ? { vector } : {}),
   });
+
+  if (similarity.vectorError) {
+    console.error(`[warn] 向量信号不可用，已按词法输出：${similarity.vectorError}`);
+  }
 
   const history = await loadHistory(fs, historyPath(env.homedir));
   if (history.error) console.error(`[warn] ${history.error}`);

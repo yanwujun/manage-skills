@@ -46,6 +46,12 @@ export interface SyncPlan {
   direction: SyncDirection;
   items: SyncPlanItem[];
   counts: SyncPlanCounts;
+  /** 因只读来源或未审被排除的技能 */
+  excluded?: {
+    source: number;
+    unreviewed: number;
+    names: string[];
+  };
 }
 
 export interface SyncPlanOptions {
@@ -119,8 +125,31 @@ export async function buildSyncPlan(
   const targets = options.targets ?? [];
 
   const hubByName = new Map(hub.skills.map((skill) => [skill.name, skill]));
+  const excludedByName = new Map<string, SkillRecord[]>();
+  const excluded = { source: 0, unreviewed: 0, names: [] as string[] };
+  const eligibleRecords = spokeRecords.filter((record) => {
+    const name = skillNameOf(record);
+    if (record.origin === 'source') {
+      excluded.source += 1;
+      excluded.names.push(name);
+      const list = excludedByName.get(name);
+      if (list) list.push(record);
+      else excludedByName.set(name, [record]);
+      return false;
+    }
+    if (record.unreviewed) {
+      excluded.unreviewed += 1;
+      excluded.names.push(name);
+      const list = excludedByName.get(name);
+      if (list) list.push(record);
+      else excludedByName.set(name, [record]);
+      return false;
+    }
+    return true;
+  });
+
   const spokesByName = new Map<string, SkillRecord[]>();
-  for (const record of spokeRecords) {
+  for (const record of eligibleRecords) {
     const name = skillNameOf(record);
     const list = spokesByName.get(name);
     if (list) list.push(record);
@@ -140,6 +169,10 @@ export async function buildSyncPlan(
       for (const target of targets) {
         const targetPath = joinPath(target.root, hubSkill.relativePath);
         if (!isWriteTargetAllowed(targetPath, readOnlyHubs)) continue;
+        const blocked = excludedByName
+          .get(name)
+          ?.some((record) => normalizePath(record.path) === normalizePath(targetPath));
+        if (blocked) continue;
         items.push({
           id: `create:${name}:${target.id}`,
           skillName: name,
@@ -260,7 +293,15 @@ export async function buildSyncPlan(
   const counts = emptyCounts();
   for (const item of items) countItem(counts, item);
 
-  return { id, createdAt, hubRoot, direction, items, counts };
+  return {
+    id,
+    createdAt,
+    hubRoot,
+    direction,
+    items,
+    counts,
+    ...(excluded.source || excluded.unreviewed ? { excluded } : {}),
+  };
 }
 
 /** 预演摘要：只统计与列出目标路径，不写盘。 */
@@ -275,6 +316,13 @@ export function previewSyncPlan(plan: SyncPlan): SyncPreview {
     const flag = item.status === 'conflict' ? '[冲突] ' : item.status === 'skipped' ? '[跳过] ' : '';
     return `${flag}${item.direction.toUpperCase()} ${item.action} ${item.skillName} -> ${item.targetPath}（${item.linkMode}）`;
   });
+  if (plan.excluded && (plan.excluded.source || plan.excluded.unreviewed)) {
+    const parts: string[] = [];
+    if (plan.excluded.source) parts.push(`源仓库技能 ${plan.excluded.source} 个`);
+    if (plan.excluded.unreviewed) parts.push(`未审技能 ${plan.excluded.unreviewed} 个`);
+    const names = plan.excluded.names.slice(0, 10).join('、');
+    lines.unshift(`[排除] ${parts.join('，')}：${names}${plan.excluded.names.length > 10 ? '…' : ''}`);
+  }
   return {
     counts: plan.counts,
     lines,
@@ -289,6 +337,7 @@ const PLAN_KEYS = new Set([
   'direction',
   'items',
   'counts',
+  'excluded',
 ]);
 
 const ITEM_KEYS = new Set([

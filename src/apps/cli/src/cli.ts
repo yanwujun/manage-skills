@@ -9,6 +9,10 @@ import { runTag } from './commands/tag.js';
 import { runHistory } from './commands/history.js';
 import { runVersionBump } from './commands/version.js';
 import { runEvalCompare } from './commands/eval.js';
+import { runSource } from './commands/source.js';
+import { runPromote } from './commands/promote.js';
+import { runTarget } from './commands/target.js';
+import { runEmbedding } from './commands/embedding.js';
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
@@ -74,7 +78,8 @@ program
   .description('检测漂移、重复、无效与重名冲突')
   .option('--full', '附带差异内容（默认脱敏）')
   .option('--json', '输出 JSON 报告')
-  .action(async (options: { full?: boolean; json?: boolean }) => {
+  .option('--embedding <mode>', '向量信号：on 或 off')
+  .action(async (options: { full?: boolean; json?: boolean; embedding?: string }) => {
     process.exitCode = await runAudit(options);
   });
 
@@ -195,6 +200,64 @@ sync
   .option('--skill <name>', '只恢复指定技能')
   .action(async (options: { backup: string; skill?: string }) => {
     process.exitCode = await runSyncRestore(options);
+  });
+
+program
+  .command('source')
+  .description('源仓库：add / list / pull / review / remove')
+  .argument('[action]', 'add、list、pull、review 或 remove', 'list')
+  .argument('[target]', 'add 的 git 地址，或其余子命令的 source-id')
+  .option('--id <id>', '显式指定 source-id')
+  .option('--label <label>', '源仓库展示名')
+  .option('--max-skills <n>', '单源最多索引技能数')
+  .option('--confirm', '确认首次接入或确认审阅结果')
+  .option('--skip <dir>', '审阅时跳过指定相对目录（可多次）', collect, [])
+  .option('--json', '输出 JSON')
+  .action(
+    async (
+      action: string | undefined,
+      target: string | undefined,
+      options: {
+        id?: string;
+        label?: string;
+        maxSkills?: string;
+        confirm?: boolean;
+        skip?: string[];
+        json?: boolean;
+      },
+    ) => {
+      process.exitCode = await runSource({ action, target, ...options });
+    },
+  );
+
+program
+  .command('promote')
+  .description('把已审技能提升到目标权威仓库的本地 clone（不 commit / push）')
+  .argument('<skill>', '技能名或路径')
+  .option('--path <path>', '同名多路径时指定 SKILL.md 绝对路径')
+  .option('--json', '输出 JSON')
+  .action(async (skill: string, options: { path?: string; json?: boolean }) => {
+    process.exitCode = await runPromote({ target: skill, ...options });
+  });
+
+program
+  .command('target')
+  .description('目标权威仓库：set / status')
+  .argument('[action]', 'set 或 status', 'status')
+  .argument('[url]', 'set 时的 git 地址')
+  .option('--path <dir>', '本地 clone 路径')
+  .option('--json', '输出 JSON')
+  .action(async (action: string | undefined, url: string | undefined, options: { path?: string; json?: boolean }) => {
+    process.exitCode = await runTarget({ action, url, ...options });
+  });
+
+program
+  .command('embedding')
+  .description('向量索引：status 或 rebuild')
+  .argument('[action]', 'status 或 rebuild', 'status')
+  .option('--json', '输出 JSON')
+  .action(async (action: string | undefined, options: { json?: boolean }) => {
+    process.exitCode = await runEmbedding({ action, ...options });
   });
 
 program.parseAsync(process.argv).catch((error: unknown) => {

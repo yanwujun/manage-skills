@@ -50,13 +50,32 @@ export async function runSimilarityInWorker(params: {
   showThreshold: number;
   highThreshold?: number;
   ignoredPairs: string[];
+  vectors?: Record<string, number[]>;
+  vectorModel?: string;
+  vectorDimension?: number;
+  vectorThreshold?: number;
+  vectorTopK?: number;
+  vectorMaxCandidates?: number;
 }): Promise<SimilarityResult> {
   const worker = getWorker();
   if (!worker) {
+    const vector = params.vectors
+      ? {
+          precomputed: {
+            vectors: new Map(Object.entries(params.vectors)),
+            modelId: params.vectorModel ?? 'desktop',
+            dimension: params.vectorDimension ?? 0,
+          },
+          threshold: params.vectorThreshold,
+          topK: params.vectorTopK,
+          maxCandidatesPerSkill: params.vectorMaxCandidates,
+        }
+      : undefined;
     return computeSimilarity(createMemoryFs(params.contents), params.records, {
       showThreshold: params.showThreshold,
       highThreshold: params.highThreshold,
       ignoredPairs: params.ignoredPairs,
+      ...(vector ? { vector } : {}),
     });
   }
 

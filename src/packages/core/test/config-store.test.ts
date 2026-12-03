@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import {
+  getEmbeddingConfig,
+  getSourcesConfig,
+  getTargetRepoConfig,
+  loadConfig,
+  updateEmbeddingConfig,
+  updateSourcesConfig,
+  updateTargetRepoConfig,
+} from '../src/index.js';
+import { createMemoryFs } from './helpers/memory-fs.js';
+
+const CONFIG = '/home/dev/.manage-skills/config.json';
+
+describe('源仓库配置', () => {
+  it('过滤缺少 url、非法 URL 与重复项，并补齐默认值', () => {
+    const sources = getSourcesConfig({
+      sources: [
+        { url: 'https://github.com/a/skills.git', label: 'A' },
+        { url: 'https://github.com/a/skills.git', label: '重复' },
+        { url: 'not-a-url' },
+        { url: '   ' },
+        { url: 'git@github.com:b/skills.git', enabled: false, maxSkills: 200 },
+        { url: 'file:///tmp/local-repo' },
+      ],
+    });
+
+    expect(sources).toHaveLength(3);
+    expect(sources[0]).toEqual({ url: 'https://github.com/a/skills.git', label: 'A' });
+    expect(sources[1]).toEqual({
+      url: 'git@github.com:b/skills.git',
+      enabled: false,
+      maxSkills: 200,
+    });
+    expect(sources[2]).toEqual({ url: 'file:///tmp/local-repo' });
+  });
+
+  it('非法 maxSkills 被丢弃', () => {
+    const sources = getSourcesConfig({
+      sources: [{ url: 'https://github.com/a/skills.git', maxSkills: 0 }],
+    });
+    expect(sources).toEqual([{ url: 'https://github.com/a/skills.git' }]);
+  });
+
+  it('目标仓库缺失或 URL 非法时返回 null', () => {
+    expect(getTargetRepoConfig({})).toBeNull();
+    expect(getTargetRepoConfig({ targetRepo: { url: 'bad' } })).toBeNull();
+    expect(getTargetRepoConfig({ targetRepo: { url: 'https://github.com/me/hub.git' } })).toEqual({
+      url: 'https://github.com/me/hub.git',
+    });
+    expect(
+      getTargetRepoConfig({
+        targetRepo: { url: 'https://github.com/me/hub.git', localPath: '/data/hub' },
+      }),
+    ).toEqual({ url: 'https://github.com/me/hub.git', localPath: '/data/hub' });
+  });
+});
+
+describe('源仓库配置写入', () => {
+  it('写回时保留其它字段', async () => {
+    const original = {
+      scanRoots: [{ path: '/custom/skills' }],
+      similarity: { showThreshold: 0.7 },
+    };
+    const memory = createMemoryFs({ [CONFIG]: JSON.stringify(original) });
+
+    const saved = await updateSourcesConfig(memory.fs, CONFIG, [
+      { url: 'https://github.com/a/skills.git' },
+    ]);
+    expect(saved).toEqual([{ url: 'https://github.com/a/skills.git' }]);
+
+    const config = JSON.parse(memory.files.get(CONFIG) ?? '{}') as Record<string, unknown>;
+    expect(config['scanRoots']).toEqual(original.scanRoots);
+    expect(config['similarity']).toEqual(original.similarity);
+    expect(config['sources']).toEqual([{ url: 'https://github.com/a/skills.git' }]);
+  });
+
+  it('目标仓库写回与移除', async () => {
+    const memory = createMemoryFs({ [CONFIG]: JSON.stringify({ exclude: ['/x'] }) });
+    const target = await updateTargetRepoConfig(memory.fs, CONFIG, {
+      url: 'https://github.com/me/hub.git',
+    });
+    expect(target).toEqual({ url: 'https://github.com/me/hub.git' });
+
+    const removed = await updateTargetRepoConfig(memory.fs, CONFIG, null);
+    expect(removed).toBeNull();
+    const config = JSON.parse(memory.files.get(CONFIG) ?? '{}') as Record<string, unknown>;
+    expect(config['targetRepo']).toBeUndefined();
+    expect(config['exclude']).toEqual(['/x']);
+  });
+
+  it('配置损坏时拒绝覆盖', async () => {
+    const memory = createMemoryFs({ [CONFIG]: '{bad json' });
+    await expect(
+      updateSourcesConfig(memory.fs, CONFIG, [{ url: 'https://github.com/a/skills.git' }]),
+    ).rejects.toThrow('已取消写入');
+    expect((await loadConfig(memory.fs, CONFIG)).error).toContain('解析失败');
+    expect(memory.files.get(CONFIG)).toBe('{bad json');
+  });
+});
+describe('向量配置', () => {
+  it('缺省本机模型、远程关闭', () => {
+    const cfg = getEmbeddingConfig({});
+    expect(cfg.provider).toBe('local');
+    expect(cfg.local.model).toBe('bge-small-zh-v1.5');
+    expect(cfg.remote.enabled).toBe(false);
+    expect(cfg.remote.sendBody).toBe(false);
+    expect(cfg.vectorThreshold).toBe(0.85);
+  });
+
+  it('规范化数值与远程字段', () => {
+    const cfg = getEmbeddingConfig({
+      embedding: {
+        provider: 'remote',
+        remote: { enabled: true, baseUrl: ' https://x/v1 ', model: 'm', sendBody: true, batchSize: 999 },
+        vectorThreshold: 5,
+        topK: 0,
+      },
+    });
+    expect(cfg.provider).toBe('remote');
+    expect(cfg.remote.baseUrl).toBe('https://x/v1');
+    expect(cfg.remote.batchSize).toBe(128);
+    expect(cfg.vectorThreshold).toBe(1);
+    expect(cfg.topK).toBe(1);
+  });
+
+  it('更新时保留其它字段并深合并 remote', async () => {
+    const memory = createMemoryFs({
+      [CONFIG]: JSON.stringify({ exclude: ['/x'], embedding: { provider: 'local', remote: { baseUrl: 'a' } } }),
+    });
+    await updateEmbeddingConfig(memory.fs, CONFIG, { provider: 'remote', remote: { enabled: true } });
+    const saved = JSON.parse(memory.files.get(CONFIG) ?? '{}') as Record<string, unknown>;
+    expect(saved['exclude']).toEqual(['/x']);
+    expect((saved['embedding'] as Record<string, unknown>)['provider']).toBe('remote');
+    expect((saved['embedding'] as { remote: Record<string, unknown> }).remote).toMatchObject({
+      baseUrl: 'a',
+      enabled: true,
+    });
+  });
+});

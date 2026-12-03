@@ -24,6 +24,7 @@ import { readTextFile } from '../../api/fs';
 import { TagPanel } from '../catalog/TagPanel';
 import { recordName } from '../sync/queue';
 import { filterGroupsByTags, runSimilarityInWorker } from './similarity-client';
+import { computeDesktopVectors, type DesktopVectors } from './embedding';
 
 function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
@@ -43,6 +44,9 @@ export function SimilarView() {
 
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [groups, setGroups] = useState<SimilarityGroup[]>([]);
+  const [semanticGroups, setSemanticGroups] = useState<SimilarityGroup[]>([]);
+  const [vectorError, setVectorError] = useState('');
+  const [vectorModel, setVectorModel] = useState('');
   const [computing, setComputing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -58,6 +62,7 @@ export function SimilarView() {
     const run = async () => {
       if (skills.length < 2) {
         setGroups([]);
+        setSemanticGroups([]);
         return;
       }
       setComputing(true);
@@ -71,15 +76,35 @@ export function SimilarView() {
             // 不可读文件跳过
           }
         }
+        let vector: DesktopVectors | null = null;
+        let nextVectorError = '';
+        try {
+          vector = await computeDesktopVectors(skills);
+        } catch (err) {
+          nextVectorError = err instanceof Error ? err.message : String(err);
+        }
         const result = await runSimilarityInWorker({
           records: skills,
           contents,
           showThreshold: threshold,
           ignoredPairs,
+          ...(vector
+            ? {
+                vectors: vector.vectors,
+                vectorModel: vector.modelId,
+                vectorDimension: vector.dimension,
+                vectorThreshold: vector.threshold,
+                vectorTopK: vector.topK,
+                vectorMaxCandidates: vector.maxCandidates,
+              }
+            : {}),
         });
         if (!cancelled) {
           const sorted = [...result.groups].sort((a, b) => b.score - a.score);
           setGroups(sorted);
+          setSemanticGroups(result.semanticGroups ?? []);
+          setVectorError(result.vectorError ?? nextVectorError);
+          setVectorModel(result.vectorModel ?? vector?.modelId ?? '');
         }
       } catch (err) {
         if (!cancelled) {
@@ -179,6 +204,16 @@ export function SimilarView() {
         </Box>
       )}
       {error && <Alert severity="error" sx={{ my: 1.5 }}>{error}</Alert>}
+      {vectorError && (
+        <Alert severity="warning" sx={{ my: 1.5 }}>
+          向量信号不可用，已按词法展示：{vectorError}
+        </Alert>
+      )}
+      {!vectorError && vectorModel && (
+        <Alert severity="info" variant="outlined" sx={{ my: 1.5 }}>
+          向量信号：{vectorModel}
+        </Alert>
+      )}
       {notice && (
         <Alert severity="info" sx={{ my: 1.5 }} onClose={() => setNotice('')}>
           {notice}
@@ -226,6 +261,9 @@ export function SimilarView() {
                   <Chip size="small" variant="outlined" label={`${group.members.length} 个技能`} />
                   {group.chained && (
                     <Chip size="small" color="info" variant="outlined" label="链式相似（非全互连）" />
+                  )}
+                  {group.hasVector && (
+                    <Chip size="small" color="success" variant="outlined" label="含向量信号" />
                   )}
                 </Stack>
               </AccordionSummary>
@@ -299,7 +337,11 @@ export function SimilarView() {
                         sx={{ flexWrap: 'wrap' }}
                       >
                         <Typography variant="body2">
-                          {aName} ↔ {bName} · 总分 {formatScore(pair.score)}（描述 {formatScore(pair.descriptionScore)} / 正文 {formatScore(pair.bodyScore)}）
+                          {aName} ↔ {bName} · 总分 {formatScore(pair.score)}（描述 {formatScore(pair.descriptionScore)} / 正文 {formatScore(pair.bodyScore)}
+                          {pair.vectorScore !== undefined ? ` / 向量 ${formatScore(pair.vectorScore)}` : ''}）
+                          {pair.signals === 'both' && (
+                            <Chip size="small" color="success" variant="outlined" label="语义+词法" sx={{ ml: 1 }} />
+                          )}
                         </Typography>
                         <Button
                           size="small"
@@ -316,6 +358,59 @@ export function SimilarView() {
             </Accordion>
           ))}
         </Stack>
+      )}
+
+      {semanticGroups.length > 0 && (
+        <Box sx={{ mt: 3 }}>
+          <Typography variant="subtitle1" sx={{ mb: 1 }}>
+            语义相近（仅向量命中，默认排序不受影响）
+          </Typography>
+          <Stack spacing={1.5}>
+            {semanticGroups.map((group) => (
+              <Accordion key={`semantic:${group.id}`} variant="outlined" disableGutters>
+                <AccordionSummary>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ width: '100%', flexWrap: 'wrap' }}>
+                    <Chip size="small" color="success" label={`向量 ${formatScore(group.score)}`} />
+                    <Typography variant="subtitle2">
+                      {group.members
+                        .map((path) => recordsByPath.get(path)?.frontmatter.name ?? path)
+                        .join(' / ')}
+                    </Typography>
+                    <Chip size="small" variant="outlined" label="语义相近" />
+                  </Stack>
+                </AccordionSummary>
+                <AccordionDetails>
+                  <Stack spacing={1}>
+                    {group.pairs.map((pair) => {
+                      const aName = recordsByPath.get(pair.a)?.frontmatter.name ?? pair.a;
+                      const bName = recordsByPath.get(pair.b)?.frontmatter.name ?? pair.b;
+                      return (
+                        <Stack
+                          key={`${pair.a}-${pair.b}`}
+                          direction="row"
+                          justifyContent="space-between"
+                          alignItems="center"
+                          spacing={1}
+                          sx={{ flexWrap: 'wrap' }}
+                        >
+                          <Typography variant="body2">
+                            {aName} ↔ {bName} · 向量 {formatScore(pair.vectorScore ?? pair.score)}
+                            {pair.descriptionScore > 0
+                              ? `（描述 ${formatScore(pair.descriptionScore)} / 正文 ${formatScore(pair.bodyScore)}）`
+                              : ''}
+                          </Typography>
+                          <Button size="small" color="inherit" onClick={() => ignorePair(pair.a, pair.b)}>
+                            标记不是重复
+                          </Button>
+                        </Stack>
+                      );
+                    })}
+                  </Stack>
+                </AccordionDetails>
+              </Accordion>
+            ))}
+          </Stack>
+        </Box>
       )}
 
       <Dialog open={Boolean(detailRecord)} onClose={() => setDetailRecord(null)} maxWidth="sm" fullWidth>

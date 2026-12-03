@@ -1,12 +1,47 @@
 import { useMemo, useRef, useState } from 'react';
 import { Box, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { effectiveTags } from '@manage-skills/core';
+import { effectiveTags, type SkillRecord } from '@manage-skills/core';
 import { useDataStore, useUiStore } from '../../store';
+import { promoteSkillToHub } from '../sources/service';
 import { SkillCard } from './SkillCard';
 import { TagPanel } from './TagPanel';
 
 const ROW_HEIGHT = 116;
+
+/** 列表筛选：关键词、来源（Agent 或 repo:<sourceId>）、状态与标签。 */
+export function filterSkills(
+  skills: SkillRecord[],
+  search: string,
+  filters: { source: string; state: string; tags: string[] },
+): SkillRecord[] {
+  const keyword = search.trim().toLowerCase();
+  return skills.filter((record) => {
+    const name = record.frontmatter.name ?? record.relativePath;
+    if (
+      keyword &&
+      !name.toLowerCase().includes(keyword) &&
+      !(record.frontmatter.description ?? '').toLowerCase().includes(keyword)
+    ) {
+      return false;
+    }
+    if (filters.source) {
+      if (filters.source.startsWith('repo:')) {
+        if (record.sourceId !== filters.source.slice('repo:'.length)) return false;
+      } else if (record.agent !== filters.source) {
+        return false;
+      }
+    }
+    if (filters.state === 'invalid' && record.status !== 'invalid') return false;
+    if (filters.state === 'stale' && !record.stale) return false;
+    if (filters.state === 'ok' && (record.status === 'invalid' || record.stale)) return false;
+    if (filters.tags.length > 0) {
+      const tags = new Set(effectiveTags(record));
+      if (!filters.tags.every((tag) => tags.has(tag))) return false;
+    }
+    return true;
+  });
+}
 
 export function SkillList() {
   const skills = useDataStore((state) => state.skills);
@@ -17,25 +52,34 @@ export function SkillList() {
   const toggleTag = useUiStore((state) => state.toggleTag);
   const clearTags = useUiStore((state) => state.clearTags);
   const [selected, setSelected] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
 
-  const filtered = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-    return skills.filter((record) => {
-      const name = record.frontmatter.name ?? record.relativePath;
-      if (keyword && !name.toLowerCase().includes(keyword) && !(record.frontmatter.description ?? '').toLowerCase().includes(keyword)) {
-        return false;
-      }
-      if (filters.source && record.agent !== filters.source) return false;
-      if (filters.state === 'invalid' && record.status !== 'invalid') return false;
-      if (filters.state === 'stale' && !record.stale) return false;
-      if (filters.state === 'ok' && (record.status === 'invalid' || record.stale)) return false;
-      if (filters.tags.length > 0) {
-        const tags = new Set(effectiveTags(record));
-        if (!filters.tags.every((tag) => tags.has(tag))) return false;
-      }
-      return true;
-    });
-  }, [skills, search, filters]);
+  const onPromote = async (record: SkillRecord): Promise<void> => {
+    setMessage('');
+    try {
+      const result = await promoteSkillToHub(record);
+      setMessage(
+        `已提升 ${result.result.skillName} -> ${result.result.relativeDir}（${
+          result.dirty ?? '—'
+        } 个未提交文件，目标仓库需手动 commit / push）`,
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const repoOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const record of skills) {
+      if (record.sourceId) map.set(record.sourceId, record.sourceLabel ?? record.sourceUrl ?? record.sourceId);
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [skills]);
+
+  const filtered = useMemo(
+    () => filterSkills(skills, search, filters),
+    [skills, search, filters],
+  );
 
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -47,6 +91,11 @@ export function SkillList() {
 
   return (
     <Box>
+      {message && (
+        <Typography variant="body2" color="primary" sx={{ mb: 1 }}>
+          {message}
+        </Typography>
+      )}
       <Stack direction="row" spacing={1} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
         <TextField
           size="small"
@@ -59,13 +108,18 @@ export function SkillList() {
           size="small"
           displayEmpty
           value={filters.source}
-          onChange={(event) => setFilters({ source: event.target.value as typeof filters.source })}
+          onChange={(event) => setFilters({ source: event.target.value })}
         >
           <MenuItem value="">全部来源</MenuItem>
           <MenuItem value="claude-code">Claude Code</MenuItem>
           <MenuItem value="cursor">Cursor</MenuItem>
           <MenuItem value="codex">Codex</MenuItem>
           <MenuItem value="hermes">Hermes</MenuItem>
+          {repoOptions.map(([id, label]) => (
+            <MenuItem key={id} value={`repo:${id}`}>
+              {label}
+            </MenuItem>
+          ))}
         </Select>
         <Select
           size="small"
@@ -122,6 +176,7 @@ export function SkillList() {
                     record={record}
                     selected={selected === record.path}
                     onSelect={() => setSelected(record.path)}
+                    onPromote={() => void onPromote(record)}
                   />
                 </Box>
               );

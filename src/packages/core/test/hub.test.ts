@@ -166,3 +166,14 @@ describe('resolveHub', () => {
     ).rejects.toThrow('未提供 git 访问能力');
   });
 });
+describe('kept 布局', () => {
+  it('识别目标仓库的 kept/<name>/SKILL.md', async () => {
+    const memory = createMemoryFs({
+      '/target/kept/alpha/SKILL.md': '---\nname: alpha\n---\n\n正文\n',
+      '/target/kept/beta/SKILL.md': '---\nname: beta\n---\n\n正文\n',
+    });
+    const result = await scanHub(memory.fs, '/target');
+    expect(result.layout).toBe('kept');
+    expect(result.skills.map((skill) => skill.name)).toEqual(['alpha', 'beta']);
+  });
+});

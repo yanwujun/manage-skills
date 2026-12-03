@@ -198,6 +198,15 @@ impl Policy {
     }
 }
 
+/// 判断路径是否位于 `~/.manage-skills/<subdir>` 下（subdir 用 `/` 分隔）。
+pub fn is_under_manage_subdir(path: &str, home: &str, subdir: &str) -> bool {
+    let mut root = join(&normalize_str(home), MANAGE_DIR);
+    for segment in subdir.split('/').filter(|item| !item.is_empty()) {
+        root = join(&root, segment);
+    }
+    is_under(&normalize_str(path), &root)
+}
+
 /// 解析路径中已存在的最深祖先的真实位置，并拼回尚不存在的尾部。
 /// 例如 `C:\a\link\new\SKILL.md`，若 `C:\a\link` 实为 `D:\hub`，结果为 `D:\hub\new\SKILL.md`。
 pub fn resolve_path(path: &str, canonicalize: &dyn Fn(&str) -> Option<String>) -> String {
@@ -388,6 +397,30 @@ mod tests {
         let resolved = resolve_path(target, &canon);
         assert_eq!(resolved, "E:\\evil\\demo\\SKILL.md");
         assert!(!aliased.can_write(&resolved));
+    }
+
+    #[test]
+    fn manage_subdir_policy_scopes_source_cache_and_target() {
+        assert!(is_under_manage_subdir(
+            "C:\\Users\\dev\\.manage-skills\\cache\\sources\\src-a",
+            HOME,
+            "cache/sources"
+        ));
+        assert!(is_under_manage_subdir(
+            "C:\\Users\\dev\\.manage-skills\\target\\hub\\kept\\alpha",
+            HOME,
+            "target"
+        ));
+        assert!(!is_under_manage_subdir(
+            "C:\\Users\\dev\\.manage-skills\\index.json",
+            HOME,
+            "cache/sources"
+        ));
+        assert!(!is_under_manage_subdir(
+            "C:\\Users\\dev\\.claude\\skills\\alpha",
+            HOME,
+            "target"
+        ));
     }
 
     #[test]

@@ -81,10 +81,81 @@ export async function refreshIndex(
 }
 
 /**
- * 合并本次扫描结果与旧索引：
- * - 同一路径以新记录覆盖，并保留旧记录上的手工字段（分类、标签等）；
- * - 新结果中不存在的旧记录标记 stale 保留，不静默丢弃。
+ * 局部合并索引记录：只覆盖同路径条目，不把未出现的旧记录标 stale。
+ * 用于源仓库确认、拉取与提升后刷新，避免影响本机 Agent 的扫描结果。
  */
+export async function upsertIndexRecords(
+  fs: FileSystem,
+  path: string,
+  records: SkillRecord[],
+  now: Date = new Date(),
+): Promise<ManageSkillsIndex> {
+  const loaded = await loadIndex(fs, path);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原索引`);
+  const byPath = new Map<string, SkillRecord>();
+  for (const item of loaded.index?.skills ?? []) byPath.set(item.path, item);
+  for (const record of records) {
+    const old = byPath.get(record.path);
+    byPath.set(record.path, old ? { ...old, ...record, stale: false } : record);
+  }
+  const index: ManageSkillsIndex = {
+    schemaVersion: INDEX_SCHEMA_VERSION,
+    generatedAt: now.toISOString(),
+    skills: [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path)),
+  };
+  await saveIndex(fs, path, index);
+  return index;
+}
+
+/** 用某个源的最新记录替换索引中的同源条目，保留其它来源与本机技能。 */
+export async function replaceSourceRecords(
+  fs: FileSystem,
+  path: string,
+  sourceId: string,
+  records: SkillRecord[],
+  now: Date = new Date(),
+): Promise<ManageSkillsIndex> {
+  const loaded = await loadIndex(fs, path);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原索引`);
+  const previousByPath = new Map(
+    (loaded.index?.skills ?? [])
+      .filter((item) => item.sourceId === sourceId)
+      .map((item) => [item.path, item]),
+  );
+  const others = (loaded.index?.skills ?? []).filter((item) => item.sourceId !== sourceId);
+  const next = records.map((record) => {
+    const old = previousByPath.get(record.path);
+    return old ? { ...old, ...record, stale: false } : record;
+  });
+  const index: ManageSkillsIndex = {
+    schemaVersion: INDEX_SCHEMA_VERSION,
+    generatedAt: now.toISOString(),
+    skills: [...others, ...next].sort((a, b) => a.path.localeCompare(b.path)),
+  };
+  await saveIndex(fs, path, index);
+  return index;
+}
+
+/** 把某个源仓库的索引条目标记为 stale（移除源时使用）。 */
+export async function markSourceRemoved(
+  fs: FileSystem,
+  path: string,
+  sourceId: string,
+  now: Date = new Date(),
+): Promise<ManageSkillsIndex> {
+  const loaded = await loadIndex(fs, path);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原索引`);
+  const skills = (loaded.index?.skills ?? []).map((item) =>
+    item.sourceId === sourceId ? { ...item, stale: true } : item,
+  );
+  const index: ManageSkillsIndex = {
+    schemaVersion: INDEX_SCHEMA_VERSION,
+    generatedAt: now.toISOString(),
+    skills,
+  };
+  await saveIndex(fs, path, index);
+  return index;
+}
 export function mergeScan(
   previous: ManageSkillsIndex | null,
   records: SkillRecord[],
