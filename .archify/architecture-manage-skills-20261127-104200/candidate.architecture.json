@@ -1,0 +1,465 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "manage-skills 架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-manage-skills-20261127-104200/manage-skills-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/yanwujun/manage-skills.git",
+      "provider": "github",
+      "revision": "952df2ec0dc2847e9b9728f873975da4b11650b6"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "使用者",
+      "sublabel": "终端或桌面",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/cli.ts",
+          "line": 34,
+          "end_line": 37,
+          "label": "CLI 入口"
+        }
+      ],
+      "pos": [
+        36,
+        48
+      ],
+      "size": [
+        168,
+        68
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "backend",
+      "label": "CLI",
+      "sublabel": "manage-skills / msk",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/cli.ts",
+          "line": 39,
+          "end_line": 198,
+          "label": "命令注册"
+        },
+        {
+          "path": "src/apps/cli/src/commands/scan.ts",
+          "line": 23,
+          "end_line": 65,
+          "label": "扫描并写索引"
+        },
+        {
+          "path": "src/packages/core/src/core/sync-executor.ts",
+          "line": 171,
+          "end_line": 178,
+          "label": "确认后写回"
+        }
+      ],
+      "pos": [
+        400,
+        430
+      ],
+      "size": [
+        210,
+        120
+      ]
+    },
+    {
+      "id": "desktop",
+      "type": "frontend",
+      "label": "桌面端",
+      "sublabel": "React 界面",
+      "drilldowns": [
+        {
+          "href": "manage-skills-features.html",
+          "label": "功能分解"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/apps/desktop/src/App.tsx",
+          "line": 37,
+          "end_line": 41,
+          "label": "导航分组"
+        },
+        {
+          "path": "src/apps/desktop/src/App.tsx",
+          "line": 211,
+          "end_line": 222,
+          "label": "视图切换"
+        },
+        {
+          "path": "src/apps/desktop/src/api/adapter.ts",
+          "line": 46,
+          "end_line": 60,
+          "label": "扫描并刷新索引"
+        }
+      ],
+      "pos": [
+        400,
+        48
+      ],
+      "size": [
+        210,
+        76
+      ]
+    },
+    {
+      "id": "tauri",
+      "type": "backend",
+      "label": "Tauri 壳",
+      "sublabel": "授权后才读写",
+      "sources": [
+        {
+          "path": "src/apps/desktop/src-tauri/src/main.rs",
+          "line": 89,
+          "end_line": 112,
+          "label": "读写授权"
+        },
+        {
+          "path": "src/apps/desktop/src-tauri/src/main.rs",
+          "line": 233,
+          "end_line": 246,
+          "label": "添加扫描根"
+        },
+        {
+          "path": "src/apps/desktop/src/features/sync/execute.ts",
+          "line": 100,
+          "end_line": 137,
+          "label": "队列写回前备份"
+        }
+      ],
+      "pos": [
+        400,
+        600
+      ],
+      "size": [
+        210,
+        108
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "核心引擎",
+      "sublabel": "纯函数，不直接碰磁盘",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/scan.ts",
+          "line": 124,
+          "end_line": 133,
+          "label": "扫描实例"
+        },
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 259,
+          "end_line": 270,
+          "label": "组装审计报告"
+        },
+        {
+          "path": "src/packages/core/src/core/resources.ts",
+          "line": 71,
+          "end_line": 80,
+          "label": "只读资源扫描"
+        }
+      ],
+      "pos": [
+        400,
+        168
+      ],
+      "size": [
+        210,
+        84
+      ]
+    },
+    {
+      "id": "adapters",
+      "type": "backend",
+      "label": "Agent 适配器",
+      "sublabel": "Claude、Cursor、Codex、Hermes",
+      "sources": [
+        {
+          "path": "src/packages/core/src/adapters/registry.ts",
+          "line": 8,
+          "end_line": 14,
+          "label": "四个适配器"
+        },
+        {
+          "path": "src/packages/core/src/adapters/discover.ts",
+          "line": 17,
+          "end_line": 52,
+          "label": "探测全局与项目根"
+        },
+        {
+          "path": "src/packages/core/src/adapters/cursor.ts",
+          "line": 4,
+          "end_line": 21,
+          "label": "Cursor 技能根"
+        }
+      ],
+      "pos": [
+        400,
+        300
+      ],
+      "size": [
+        210,
+        76
+      ]
+    },
+    {
+      "id": "skills",
+      "type": "external",
+      "label": "技能目录",
+      "sublabel": "各 Agent 的 SKILL.md",
+      "sources": [
+        {
+          "path": "src/packages/core/src/adapters/cursor.ts",
+          "line": 7,
+          "end_line": 20,
+          "label": "全局与项目根"
+        }
+      ],
+      "pos": [
+        760,
+        424
+      ],
+      "size": [
+        210,
+        112
+      ]
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "本地库",
+      "sublabel": "~/.manage-skills",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/io/paths.ts",
+          "line": 3,
+          "end_line": 40,
+          "label": "索引、历史、计划、备份"
+        },
+        {
+          "path": "src/packages/core/src/storage/index-store.ts",
+          "line": 51,
+          "end_line": 80,
+          "label": "原子写入索引"
+        },
+        {
+          "path": "src/apps/desktop/src-tauri/src/main.rs",
+          "line": 218,
+          "end_line": 230,
+          "label": "桌面数据路径"
+        }
+      ],
+      "pos": [
+        760,
+        168
+      ],
+      "size": [
+        210,
+        80
+      ]
+    },
+    {
+      "id": "hub",
+      "type": "external",
+      "label": "权威库",
+      "sublabel": "本地目录或 git",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/hub.ts",
+          "line": 236,
+          "end_line": 266,
+          "label": "本地直接用，远程则克隆"
+        },
+        {
+          "path": "src/apps/cli/src/io/git.ts",
+          "line": 7,
+          "end_line": 16,
+          "label": "本机 git clone/pull"
+        },
+        {
+          "path": "src/apps/cli/src/commands/diff.ts",
+          "line": 19,
+          "end_line": 30,
+          "label": "diff 解析 hub"
+        }
+      ],
+      "pos": [
+        36,
+        200
+      ],
+      "size": [
+        200,
+        72
+      ]
+    },
+    {
+      "id": "agentcli",
+      "type": "external",
+      "label": "本机 Agent",
+      "sublabel": "评测时拉起的 CLI",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/commands/eval.ts",
+          "line": 103,
+          "end_line": 130,
+          "label": "eval compare"
+        },
+        {
+          "path": "src/apps/cli/src/io/runner.ts",
+          "line": 35,
+          "end_line": 42,
+          "label": "解析并执行命令"
+        }
+      ],
+      "pos": [
+        36,
+        320
+      ],
+      "size": [
+        200,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "本机应用",
+      "wraps": [
+        "cli",
+        "desktop",
+        "tauri",
+        "engine",
+        "adapters"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-cli",
+      "from": "user",
+      "to": "cli",
+      "label": "运行命令",
+      "variant": "emphasis"
+    },
+    {
+      "id": "user-desktop",
+      "from": "user",
+      "to": "desktop",
+      "label": "打开界面"
+    },
+    {
+      "id": "cli-engine",
+      "from": "cli",
+      "to": "engine",
+      "label": "调用纯函数",
+      "variant": "emphasis"
+    },
+    {
+      "id": "desktop-engine",
+      "from": "desktop",
+      "to": "engine",
+      "label": "调用纯函数"
+    },
+    {
+      "id": "desktop-tauri",
+      "from": "desktop",
+      "to": "tauri",
+      "label": "invoke 读写"
+    },
+    {
+      "id": "cli-read-skills",
+      "from": "cli",
+      "to": "skills",
+      "label": "读取 SKILL.md",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cli-write-skills",
+      "from": "cli",
+      "to": "skills",
+      "label": "确认后写回"
+    },
+    {
+      "id": "cli-store",
+      "from": "cli",
+      "to": "store",
+      "label": "读写索引与历史"
+    },
+    {
+      "id": "tauri-read-skills",
+      "from": "tauri",
+      "to": "skills",
+      "label": "读取 SKILL.md"
+    },
+    {
+      "id": "tauri-write-skills",
+      "from": "tauri",
+      "to": "skills",
+      "label": "执行队列时写回"
+    },
+    {
+      "id": "tauri-store",
+      "from": "tauri",
+      "to": "store",
+      "label": "读写索引与配置"
+    },
+    {
+      "id": "engine-adapters",
+      "from": "engine",
+      "to": "adapters",
+      "label": "选择扫描根"
+    },
+    {
+      "id": "cli-hub",
+      "from": "cli",
+      "to": "hub",
+      "label": "有 --hub 时对比或同步"
+    },
+    {
+      "id": "cli-eval",
+      "from": "cli",
+      "to": "agentcli",
+      "label": "eval compare 时拉起"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "谁碰磁盘",
+      "items": [
+        "引擎只接收调用方传入的文件接口，自己不打开磁盘",
+        "CLI 用 Node 读写；桌面经 Tauri 命令读写，未授权路径会被拒绝"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "何时改技能文件",
+      "items": [
+        "scan、audit、diff、history 不改 SKILL.md",
+        "CLI 在 classify --write-frontmatter、version bump、sync apply 时写回",
+        "桌面只在用户执行同步队列时复制到目标技能，写入前先备份"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "两条同步",
+      "items": [
+        "权威库同步只在 CLI：远程地址用本机 git 克隆到 ~/.manage-skills/cache/hub",
+        "桌面同步队列在已扫描的本地副本之间复制，不访问权威库"
+      ]
+    }
+  ]
+}

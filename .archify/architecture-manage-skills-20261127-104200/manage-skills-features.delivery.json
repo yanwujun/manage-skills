@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "f35dd382-4957-4ecc-92c0-fd2a5c8263ec",
+  "status": "current",
+  "command": "deliver",
+  "type": "tree",
+  "input": "D:\\个人项目\\manage-skills\\.archify\\architecture-manage-skills-20261127-104200\\candidate.tree.json",
+  "output": "D:\\个人项目\\manage-skills\\.archify\\architecture-manage-skills-20261127-104200\\manage-skills-features.html",
+  "specification": {
+    "sha256": "2620e3c236fc18a3c3f97474d6bc38eb34462a02c5550e24ab65d8c913a2d0e1",
+    "bytes": 10036
+  },
+  "artifact": {
+    "sha256": "66cd0ce7393fce09e653352cd073a52ab3334a23e4808faab55aff485b5785b8",
+    "bytes": 978092
+  }
+}

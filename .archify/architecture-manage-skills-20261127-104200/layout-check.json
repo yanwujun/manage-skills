@@ -1,0 +1,818 @@
+{
+  "ok": false,
+  "diagram_type": "architecture",
+  "layout": {
+    "mode": "auto"
+  },
+  "routedPlacementCandidates": 0,
+  "viewBox": [
+    1127,
+    848
+  ],
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "使用者",
+      "x": 36,
+      "y": 48,
+      "width": 168,
+      "height": 68,
+      "pos": [
+        36,
+        48
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "backend",
+      "label": "CLI",
+      "x": 400,
+      "y": 430,
+      "width": 210,
+      "height": 120,
+      "pos": [
+        400,
+        430
+      ]
+    },
+    {
+      "id": "desktop",
+      "type": "frontend",
+      "label": "桌面端",
+      "x": 400,
+      "y": 48,
+      "width": 210,
+      "height": 76,
+      "pos": [
+        400,
+        48
+      ]
+    },
+    {
+      "id": "tauri",
+      "type": "backend",
+      "label": "Tauri 壳",
+      "x": 400,
+      "y": 600,
+      "width": 210,
+      "height": 108,
+      "pos": [
+        400,
+        600
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "核心引擎",
+      "x": 400,
+      "y": 168,
+      "width": 210,
+      "height": 84,
+      "pos": [
+        400,
+        168
+      ]
+    },
+    {
+      "id": "adapters",
+      "type": "backend",
+      "label": "Agent 适配器",
+      "x": 400,
+      "y": 300,
+      "width": 210,
+      "height": 76,
+      "pos": [
+        400,
+        300
+      ]
+    },
+    {
+      "id": "skills",
+      "type": "external",
+      "label": "技能目录",
+      "x": 760,
+      "y": 424,
+      "width": 210,
+      "height": 112,
+      "pos": [
+        760,
+        424
+      ]
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "本地库",
+      "x": 760,
+      "y": 168,
+      "width": 210,
+      "height": 80,
+      "pos": [
+        760,
+        168
+      ]
+    },
+    {
+      "id": "hub",
+      "type": "external",
+      "label": "权威库",
+      "x": 36,
+      "y": 200,
+      "width": 200,
+      "height": 72,
+      "pos": [
+        36,
+        200
+      ]
+    },
+    {
+      "id": "agentcli",
+      "type": "external",
+      "label": "本机 Agent",
+      "x": 36,
+      "y": 320,
+      "width": 200,
+      "height": 72,
+      "pos": [
+        36,
+        320
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "本机应用",
+      "x": 370,
+      "y": 18,
+      "width": 270,
+      "height": 710,
+      "wraps": [
+        "cli",
+        "desktop",
+        "tauri",
+        "engine",
+        "adapters"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "user",
+      "to": "cli",
+      "label": "运行命令",
+      "variant": "emphasis",
+      "route": "auto",
+      "points": [
+        [
+          204,
+          100
+        ],
+        [
+          384,
+          100
+        ],
+        [
+          384,
+          446
+        ],
+        [
+          400,
+          446
+        ]
+      ],
+      "labelAt": [
+        294,
+        120
+      ]
+    },
+    {
+      "from": "user",
+      "to": "desktop",
+      "label": "打开界面",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          204,
+          82
+        ],
+        [
+          400,
+          82
+        ]
+      ],
+      "labelAt": [
+        302,
+        72
+      ]
+    },
+    {
+      "from": "cli",
+      "to": "engine",
+      "label": "调用纯函数",
+      "variant": "emphasis",
+      "route": "auto",
+      "points": [
+        [
+          512,
+          430
+        ],
+        [
+          512,
+          406
+        ],
+        [
+          634,
+          406
+        ],
+        [
+          634,
+          210
+        ],
+        [
+          610,
+          210
+        ]
+      ],
+      "labelAt": [
+        573,
+        396
+      ]
+    },
+    {
+      "from": "desktop",
+      "to": "engine",
+      "label": "调用纯函数",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          505,
+          124
+        ],
+        [
+          505,
+          168
+        ]
+      ],
+      "labelAt": [
+        470,
+        149
+      ]
+    },
+    {
+      "from": "desktop",
+      "to": "tauri",
+      "label": "invoke 读写",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          610,
+          86
+        ],
+        [
+          1020,
+          86
+        ],
+        [
+          1020,
+          654
+        ],
+        [
+          610,
+          654
+        ]
+      ],
+      "labelAt": [
+        815,
+        76
+      ]
+    },
+    {
+      "from": "cli",
+      "to": "skills",
+      "label": "读取 SKILL.md",
+      "variant": "emphasis",
+      "route": "auto",
+      "points": [
+        [
+          610,
+          457.95
+        ],
+        [
+          760,
+          457.95
+        ]
+      ],
+      "labelAt": [
+        685,
+        448
+      ]
+    },
+    {
+      "from": "cli",
+      "to": "skills",
+      "label": "确认后写回",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          610,
+          473
+        ],
+        [
+          760,
+          473
+        ]
+      ],
+      "labelAt": [
+        648,
+        493
+      ]
+    },
+    {
+      "from": "cli",
+      "to": "store",
+      "label": "读写索引与历史",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          505,
+          550
+        ],
+        [
+          505,
+          780
+        ],
+        [
+          1080,
+          780
+        ],
+        [
+          1080,
+          208
+        ],
+        [
+          970,
+          208
+        ]
+      ],
+      "labelAt": [
+        793,
+        770
+      ]
+    },
+    {
+      "from": "tauri",
+      "to": "skills",
+      "label": "读取 SKILL.md",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          610,
+          647
+        ],
+        [
+          726.1999999999999,
+          647
+        ],
+        [
+          726.1999999999999,
+          487
+        ],
+        [
+          760,
+          487
+        ]
+      ],
+      "labelAt": [
+        668,
+        637
+      ]
+    },
+    {
+      "from": "tauri",
+      "to": "skills",
+      "label": "执行队列时写回",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          610,
+          616
+        ],
+        [
+          776,
+          616
+        ],
+        [
+          776,
+          536
+        ]
+      ],
+      "labelAt": [
+        776,
+        566
+      ]
+    },
+    {
+      "from": "tauri",
+      "to": "store",
+      "label": "读写索引与配置",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          610,
+          654
+        ],
+        [
+          1048,
+          654
+        ],
+        [
+          1048,
+          280
+        ],
+        [
+          865,
+          248
+        ]
+      ],
+      "labelAt": [
+        957,
+        267
+      ]
+    },
+    {
+      "from": "engine",
+      "to": "adapters",
+      "label": "选择扫描根",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          513.05,
+          252
+        ],
+        [
+          513.05,
+          300
+        ]
+      ],
+      "labelAt": [
+        478,
+        279
+      ]
+    },
+    {
+      "from": "cli",
+      "to": "hub",
+      "label": "有 --hub 时对比或同步",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          400,
+          483
+        ],
+        [
+          376,
+          483
+        ],
+        [
+          376,
+          236
+        ],
+        [
+          236,
+          236
+        ]
+      ],
+      "labelAt": [
+        315,
+        363
+      ]
+    },
+    {
+      "from": "cli",
+      "to": "agentcli",
+      "label": "eval compare 时拉起",
+      "variant": "default",
+      "route": "auto",
+      "points": [
+        [
+          400,
+          497
+        ],
+        [
+          220,
+          497
+        ],
+        [
+          220,
+          392
+        ]
+      ],
+      "labelAt": [
+        220,
+        435
+      ]
+    }
+  ],
+  "labels": [
+    {
+      "text": "运行命令",
+      "x": 270,
+      "y": 110,
+      "width": 48,
+      "height": 14,
+      "labelAt": [
+        294,
+        120
+      ]
+    },
+    {
+      "text": "打开界面",
+      "x": 278,
+      "y": 62,
+      "width": 48,
+      "height": 14,
+      "labelAt": [
+        302,
+        72
+      ]
+    },
+    {
+      "text": "调用纯函数",
+      "x": 544,
+      "y": 386,
+      "width": 58,
+      "height": 14,
+      "labelAt": [
+        573,
+        396
+      ]
+    },
+    {
+      "text": "调用纯函数",
+      "x": 441,
+      "y": 139,
+      "width": 58,
+      "height": 14,
+      "labelAt": [
+        470,
+        149
+      ]
+    },
+    {
+      "text": "invoke 读写",
+      "x": 784,
+      "y": 66,
+      "width": 63,
+      "height": 14,
+      "labelAt": [
+        815,
+        76
+      ]
+    },
+    {
+      "text": "读取 SKILL.md",
+      "x": 649,
+      "y": 438,
+      "width": 72,
+      "height": 14,
+      "labelAt": [
+        685,
+        448
+      ]
+    },
+    {
+      "text": "确认后写回",
+      "x": 619,
+      "y": 483,
+      "width": 58,
+      "height": 14,
+      "labelAt": [
+        648,
+        493
+      ]
+    },
+    {
+      "text": "读写索引与历史",
+      "x": 754,
+      "y": 760,
+      "width": 77,
+      "height": 14,
+      "labelAt": [
+        793,
+        770
+      ]
+    },
+    {
+      "text": "读取 SKILL.md",
+      "x": 632,
+      "y": 627,
+      "width": 72,
+      "height": 14,
+      "labelAt": [
+        668,
+        637
+      ]
+    },
+    {
+      "text": "执行队列时写回",
+      "x": 737,
+      "y": 556,
+      "width": 77,
+      "height": 14,
+      "labelAt": [
+        776,
+        566
+      ]
+    },
+    {
+      "text": "读写索引与配置",
+      "x": 918,
+      "y": 257,
+      "width": 77,
+      "height": 14,
+      "labelAt": [
+        957,
+        267
+      ]
+    },
+    {
+      "text": "选择扫描根",
+      "x": 449,
+      "y": 269,
+      "width": 58,
+      "height": 14,
+      "labelAt": [
+        478,
+        279
+      ]
+    },
+    {
+      "text": "有 --hub 时对比或同步",
+      "x": 259,
+      "y": 353,
+      "width": 111,
+      "height": 14,
+      "labelAt": [
+        315,
+        363
+      ]
+    },
+    {
+      "text": "eval compare 时拉起",
+      "x": 169,
+      "y": 425,
+      "width": 101,
+      "height": 14,
+      "labelAt": [
+        220,
+        435
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "source": "renderer",
+  "error": "Architecture layout validation failed:\n- [clean-flow/endpoint-side-direction] architecture connections[10] id \"tauri-store\" \"tauri\" -> \"store\" final segment 2 [1048, 280] -> [865, 248] does not honor toSide \"bottom\" — it must run vertical upward from below; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.\n- [clean-flow/edge-through-node] architecture connections[7] id \"cli-store\" \"cli\" -> \"store\" crosses component \"tauri\" (unrelated to this relationship) on segment 0 [505, 550] -> [505, 780] (2px clearance) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.\n- [composition/proper-crossing] showcase architecture connections[4] id \"desktop-tauri\" \"desktop\" -> \"tauri\" crosses connections[7] id \"cli-store\" \"cli\" -> \"store\" at [1020, 208] (segments 1 and 3) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors.\n- [composition/proper-crossing] showcase architecture connections[4] id \"desktop-tauri\" \"desktop\" -> \"tauri\" crosses connections[10] id \"tauri-store\" \"tauri\" -> \"store\" at [1020, 275.1] (segments 1 and 2) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors.",
+  "diagnostics": [
+    {
+      "code": "clean-flow/endpoint-side-direction",
+      "severity": "error",
+      "message": "[clean-flow/endpoint-side-direction] architecture connections[10] id \"tauri-store\" \"tauri\" -> \"store\" final segment 2 [1048, 280] -> [865, 248] does not honor toSide \"bottom\" — it must run vertical upward from below; keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 10,
+        "id": "tauri-store",
+        "from": "tauri",
+        "to": "store"
+      },
+      "evidence": {
+        "endpoint": "target",
+        "authoredField": "toSide",
+        "sideOrigin": "authored",
+        "side": "bottom",
+        "segmentIndex": 2,
+        "from": [
+          1048,
+          280
+        ],
+        "to": [
+          865,
+          248
+        ],
+        "expectedAxis": "vertical",
+        "expectedDirection": "upward from below"
+      },
+      "supportedFixes": [
+        "keep automatic routing so the renderer can use a side-aware bridge, or set truthful fromSide/toSide with perpendicular via segments"
+      ]
+    },
+    {
+      "code": "clean-flow/edge-through-node",
+      "severity": "error",
+      "message": "[clean-flow/edge-through-node] architecture connections[7] id \"cli-store\" \"cli\" -> \"store\" crosses component \"tauri\" (unrelated to this relationship) on segment 0 [505, 550] -> [505, 780] (2px clearance) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 7,
+        "id": "cli-store",
+        "from": "cli",
+        "to": "store"
+      },
+      "evidence": {
+        "obstacleKind": "component",
+        "obstacleId": "tauri",
+        "segmentIndex": 0,
+        "from": [
+          505,
+          550
+        ],
+        "to": [
+          505,
+          780
+        ],
+        "clearancePx": 2
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust fromSide/toSide, set route/via, or move the component"
+      ]
+    },
+    {
+      "code": "composition/proper-crossing",
+      "severity": "error",
+      "message": "[composition/proper-crossing] showcase architecture connections[4] id \"desktop-tauri\" \"desktop\" -> \"tauri\" crosses connections[7] id \"cli-store\" \"cli\" -> \"store\" at [1020, 208] (segments 1 and 3) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 4,
+        "id": "desktop-tauri",
+        "from": "desktop",
+        "to": "tauri"
+      },
+      "evidence": {
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 7,
+          "id": "cli-store",
+          "from": "cli",
+          "to": "store"
+        },
+        "point": [
+          1020,
+          208
+        ],
+        "segmentIndex": 1,
+        "otherSegmentIndex": 3
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors"
+      ]
+    },
+    {
+      "code": "composition/proper-crossing",
+      "severity": "error",
+      "message": "[composition/proper-crossing] showcase architecture connections[4] id \"desktop-tauri\" \"desktop\" -> \"tauri\" crosses connections[10] id \"tauri-store\" \"tauri\" -> \"store\" at [1020, 275.1] (segments 1 and 2) — if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 4,
+        "id": "desktop-tauri",
+        "from": "desktop",
+        "to": "tauri"
+      },
+      "evidence": {
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 10,
+          "id": "tauri-store",
+          "from": "tauri",
+          "to": "store"
+        },
+        "point": [
+          1020,
+          275.10382513661204
+        ],
+        "segmentIndex": 1,
+        "otherSegmentIndex": 2
+      },
+      "supportedFixes": [
+        "if the authored via/fromSide/toSide are not required by the user, remove them so the renderer can re-plan; otherwise preserve that intent and adjust route/via or fromSide/toSide so the connections use separate corridors"
+      ]
+    }
+  ],
+  "contract": "archify-architecture-layout-v1"
+}

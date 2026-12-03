@@ -1,0 +1,181 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "manage-skills 使用流程",
+    "locale": "zh-CN",
+    "output": ".archify/workflow-manage-skills-usage-20261127-143200/manage-skills-usage.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "all",
+      "entries": {
+        "external": { "label": "使用者" },
+        "backend": { "label": "只读操作" },
+        "database": { "label": "本地记录" },
+        "security": { "label": "会改技能文件" }
+      }
+    },
+    "repository": {
+      "url": "https://github.com/yanwujun/manage-skills.git",
+      "provider": "github",
+      "revision": "952df2ec0dc2847e9b9728f873975da4b11650b6"
+    }
+  },
+  "lanes": [
+    { "id": "actor", "label": "入口" },
+    { "id": "review", "label": "只读查看" },
+    { "id": "change", "label": "写回" }
+  ],
+  "phases": [
+    { "id": "inventory", "label": "盘点", "fromCol": 0, "toCol": 1 },
+    { "id": "inspect", "label": "检查", "fromCol": 2, "toCol": 3 },
+    { "id": "outcome", "label": "结果", "fromCol": 4, "toCol": 5 }
+  ],
+  "groups": [
+    {
+      "id": "writeback",
+      "label": "确认后才改技能",
+      "lane": "change",
+      "fromCol": 3,
+      "toCol": 5
+    }
+  ],
+  "mainPath": ["start", "scan", "index", "audit", "report"],
+  "nodes": [
+    {
+      "id": "start",
+      "lane": "actor",
+      "col": 0,
+      "type": "external",
+      "label": "开始",
+      "sublabel": "CLI 或桌面",
+      "sources": [
+        { "path": "src/apps/cli/src/cli.ts", "line": 34, "end_line": 37, "label": "CLI 入口" },
+        { "path": "src/apps/desktop/src/App.tsx", "line": 232, "end_line": 235, "label": "桌面扫描按钮" }
+      ]
+    },
+    {
+      "id": "scan",
+      "lane": "actor",
+      "col": 1,
+      "type": "backend",
+      "label": "扫描",
+      "sublabel": "scan 或扫描刷新",
+      "sources": [
+        { "path": "src/apps/cli/src/cli.ts", "line": 40, "end_line": 46, "label": "scan 命令" },
+        { "path": "src/apps/cli/src/commands/scan.ts", "line": 23, "end_line": 52, "label": "扫描并写索引" },
+        { "path": "src/apps/desktop/src/App.tsx", "line": 112, "end_line": 120, "label": "桌面扫描" }
+      ]
+    },
+    {
+      "id": "index",
+      "lane": "review",
+      "col": 2,
+      "type": "database",
+      "label": "本地索引",
+      "sublabel": "~/.manage-skills",
+      "sources": [
+        { "path": "src/packages/core/src/storage/index-store.ts", "line": 51, "end_line": 80, "label": "写入索引" },
+        { "path": "src/apps/cli/src/io/paths.ts", "line": 3, "end_line": 16, "label": "索引与历史路径" },
+        { "path": "src/packages/core/src/core/history.ts", "line": 152, "end_line": 156, "label": "快照不改源文件" }
+      ]
+    },
+    {
+      "id": "audit",
+      "lane": "review",
+      "col": 3,
+      "type": "backend",
+      "label": "审计",
+      "sublabel": "漂移、重复、冲突",
+      "sources": [
+        { "path": "src/apps/cli/src/cli.ts", "line": 73, "end_line": 79, "label": "audit 命令" },
+        { "path": "src/packages/core/src/core/audit.ts", "line": 259, "end_line": 270, "label": "六类发现" }
+      ]
+    },
+    {
+      "id": "report",
+      "lane": "review",
+      "col": 4,
+      "type": "backend",
+      "label": "报告",
+      "sublabel": "Markdown 或 JSON",
+      "sources": [
+        { "path": "src/packages/core/src/report/markdown.ts", "line": 61, "end_line": 61, "label": "审计 Markdown" }
+      ]
+    },
+    {
+      "id": "plan",
+      "lane": "change",
+      "col": 3,
+      "type": "backend",
+      "label": "同步计划",
+      "sublabel": "先计划，不写技能",
+      "sources": [
+        { "path": "src/apps/cli/src/cli.ts", "line": 171, "end_line": 180, "label": "sync plan" },
+        { "path": "src/packages/core/src/core/sync.ts", "line": 100, "end_line": 118, "label": "生成计划" }
+      ]
+    },
+    {
+      "id": "apply",
+      "lane": "change",
+      "col": 4,
+      "type": "security",
+      "label": "确认写回",
+      "sublabel": "apply 或桌面队列",
+      "sources": [
+        { "path": "src/apps/cli/src/cli.ts", "line": 183, "end_line": 189, "label": "sync apply" },
+        { "path": "src/packages/core/src/core/sync-executor.ts", "line": 171, "end_line": 178, "label": "执行前备份" },
+        { "path": "src/apps/desktop/src/features/sync/execute.ts", "line": 90, "end_line": 137, "label": "桌面队列先备份再写" }
+      ]
+    },
+    {
+      "id": "restore",
+      "lane": "change",
+      "col": 5,
+      "type": "database",
+      "label": "从备份恢复",
+      "sublabel": "sync restore",
+      "sources": [
+        { "path": "src/apps/cli/src/cli.ts", "line": 192, "end_line": 198, "label": "sync restore" },
+        { "path": "src/packages/core/src/core/sync-executor.ts", "line": 241, "end_line": 250, "label": "恢复前再次备份" }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "open-scan", "from": "start", "to": "scan", "label": "开始盘点", "variant": "emphasis", "role": "main" },
+    { "id": "scan-index", "from": "scan", "to": "index", "label": "不改技能", "variant": "emphasis", "role": "main" },
+    { "id": "index-audit", "from": "index", "to": "audit", "label": "接着检查", "variant": "emphasis", "role": "main" },
+    { "id": "audit-report", "from": "audit", "to": "report", "label": "输出报告", "variant": "emphasis", "role": "main" },
+    { "id": "index-plan", "from": "index", "to": "plan", "label": "有 --hub", "role": "branch" },
+    { "id": "plan-apply", "from": "plan", "to": "apply", "label": "确认后", "variant": "security", "role": "branch" },
+    { "id": "apply-restore", "from": "apply", "to": "restore", "label": "需要时", "role": "branch" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "先看再改",
+      "items": [
+        "scan、audit、diff、history、sync plan 都不修改 SKILL.md",
+        "内容有变化时，scan 只把快照写入 ~/.manage-skills"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "这些动作会写技能",
+      "items": [
+        "classify --write-frontmatter、version bump、sync apply",
+        "桌面要等你执行同步队列，写入前先做备份",
+        "sync restore 从备份恢复，恢复前会再备份一次"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "没有画进主路径",
+      "items": [
+        "分类和标签默认只写索引",
+        "eval compare 会拉起本机 Agent CLI",
+        "桌面同步队列只在已扫描的本地副本之间复制，不访问权威库"
+      ]
+    }
+  ]
+}

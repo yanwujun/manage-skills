@@ -1,0 +1,446 @@
+{
+  "schema_version": 1,
+  "diagram_type": "tree",
+  "meta": {
+    "title": "manage-skills 功能",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-manage-skills-20261127-104200/manage-skills-features.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/yanwujun/manage-skills.git",
+      "provider": "github",
+      "revision": "952df2ec0dc2847e9b9728f873975da4b11650b6"
+    }
+  },
+  "layout": {
+    "direction": "down",
+    "nodeMaxW": 168
+  },
+  "nodes": [
+    {
+      "id": "product",
+      "label": "manage-skills",
+      "sublabel": "本地技能治理",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/cli.ts",
+          "line": 34,
+          "end_line": 37
+        }
+      ]
+    },
+    {
+      "id": "inventory",
+      "parent": "product",
+      "label": "盘点扫描",
+      "sublabel": "发现已有技能",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/commands/scan.ts",
+          "line": 23,
+          "end_line": 52
+        }
+      ]
+    },
+    {
+      "id": "discover",
+      "parent": "inventory",
+      "label": "探测实例",
+      "sublabel": "全局与项目根",
+      "sources": [
+        {
+          "path": "src/packages/core/src/adapters/discover.ts",
+          "line": 17,
+          "end_line": 52
+        }
+      ]
+    },
+    {
+      "id": "skillfiles",
+      "parent": "inventory",
+      "label": "读取技能",
+      "sublabel": "SKILL.md",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/scan.ts",
+          "line": 109,
+          "end_line": 133
+        }
+      ]
+    },
+    {
+      "id": "index",
+      "parent": "inventory",
+      "label": "更新索引",
+      "sublabel": "保留标签与分类",
+      "sources": [
+        {
+          "path": "src/packages/core/src/storage/index-store.ts",
+          "line": 63,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "readonly",
+      "parent": "inventory",
+      "label": "只读资源",
+      "sublabel": "指令、记忆、MCP、Hooks、子代理",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/resources.ts",
+          "line": 5,
+          "end_line": 14
+        },
+        {
+          "path": "src/apps/desktop/src/features/catalog/ReadOnlyView.tsx",
+          "line": 22,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "organize",
+      "parent": "product",
+      "label": "分类与标签",
+      "sublabel": "默认只写索引",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/classify.ts",
+          "line": 56,
+          "end_line": 63
+        }
+      ]
+    },
+    {
+      "id": "category",
+      "parent": "organize",
+      "label": "分类",
+      "sublabel": "sidecar 索引",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/classify.ts",
+          "line": 79,
+          "end_line": 85
+        }
+      ]
+    },
+    {
+      "id": "tags",
+      "parent": "organize",
+      "label": "标签",
+      "sublabel": "添加与移除",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/tagging.ts",
+          "line": 26,
+          "end_line": 36
+        }
+      ]
+    },
+    {
+      "id": "audit",
+      "parent": "product",
+      "label": "审计",
+      "sublabel": "六类发现",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 259,
+          "end_line": 270
+        }
+      ]
+    },
+    {
+      "id": "drift",
+      "parent": "audit",
+      "label": "内容漂移",
+      "sublabel": "同名不同内容",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 120,
+          "end_line": 120
+        }
+      ]
+    },
+    {
+      "id": "dup",
+      "parent": "audit",
+      "label": "内容重复",
+      "sublabel": "同内容不同名",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 146,
+          "end_line": 146
+        }
+      ]
+    },
+    {
+      "id": "invalid",
+      "parent": "audit",
+      "label": "无效前言",
+      "sublabel": "坏 frontmatter",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 166,
+          "end_line": 166
+        }
+      ]
+    },
+    {
+      "id": "nameconflict",
+      "parent": "audit",
+      "label": "重名冲突",
+      "sublabel": "同名导致加载失败",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 216,
+          "end_line": 216
+        }
+      ]
+    },
+    {
+      "id": "similar",
+      "parent": "audit",
+      "label": "相似内容",
+      "sublabel": "可忽略的相似对",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 244,
+          "end_line": 244
+        }
+      ]
+    },
+    {
+      "id": "verdrift",
+      "parent": "audit",
+      "label": "版本号漂移",
+      "sublabel": "version 与正文不一致",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/audit.ts",
+          "line": 69,
+          "end_line": 69
+        }
+      ]
+    },
+    {
+      "id": "history",
+      "parent": "product",
+      "label": "版本历史",
+      "sublabel": "全文快照",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/history.ts",
+          "line": 74,
+          "end_line": 103
+        }
+      ]
+    },
+    {
+      "id": "snapshot",
+      "parent": "history",
+      "label": "变化即快照",
+      "sublabel": "不改源文件",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/history.ts",
+          "line": 158,
+          "end_line": 163
+        }
+      ]
+    },
+    {
+      "id": "bump",
+      "parent": "history",
+      "label": "显式升版",
+      "sublabel": "patch / minor / major",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/cli.ts",
+          "line": 109,
+          "end_line": 126
+        }
+      ]
+    },
+    {
+      "id": "purge",
+      "parent": "history",
+      "label": "清理历史",
+      "sublabel": "history purge",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/history.ts",
+          "line": 271,
+          "end_line": 271
+        }
+      ]
+    },
+    {
+      "id": "evaluate",
+      "parent": "product",
+      "label": "效果评测",
+      "sublabel": "回放前后两个版本",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/commands/eval.ts",
+          "line": 103,
+          "end_line": 130
+        }
+      ]
+    },
+    {
+      "id": "hubsync",
+      "parent": "product",
+      "label": "权威库同步",
+      "sublabel": "仅 CLI",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/hub.ts",
+          "line": 120,
+          "end_line": 125
+        }
+      ]
+    },
+    {
+      "id": "hubdiff",
+      "parent": "hubsync",
+      "label": "差异报告",
+      "sublabel": "仅 hub、仅本地、漂移",
+      "sources": [
+        {
+          "path": "src/apps/cli/src/commands/diff.ts",
+          "line": 19,
+          "end_line": 30
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "parent": "hubsync",
+      "label": "同步计划",
+      "sublabel": "先计划，不写技能",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/sync.ts",
+          "line": 104,
+          "end_line": 118
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "parent": "hubsync",
+      "label": "执行计划",
+      "sublabel": "校验 hash 后备份",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/sync-executor.ts",
+          "line": 171,
+          "end_line": 178
+        }
+      ]
+    },
+    {
+      "id": "restore",
+      "parent": "hubsync",
+      "label": "从备份恢复",
+      "sublabel": "恢复前再次备份",
+      "sources": [
+        {
+          "path": "src/packages/core/src/core/sync-executor.ts",
+          "line": 245,
+          "end_line": 250
+        }
+      ]
+    },
+    {
+      "id": "desktop",
+      "parent": "product",
+      "label": "桌面治理",
+      "sublabel": "Tauri + React",
+      "sources": [
+        {
+          "path": "src/apps/desktop/src/App.tsx",
+          "line": 211,
+          "end_line": 222
+        }
+      ]
+    },
+    {
+      "id": "catalog",
+      "parent": "desktop",
+      "label": "技能目录",
+      "sublabel": "浏览与筛选",
+      "sources": [
+        {
+          "path": "src/apps/desktop/src/features/catalog/SkillList.tsx",
+          "line": 11,
+          "end_line": 11
+        }
+      ]
+    },
+    {
+      "id": "conflicts",
+      "parent": "desktop",
+      "label": "同名冲突",
+      "sublabel": "选边保留",
+      "sources": [
+        {
+          "path": "src/apps/desktop/src/features/conflicts/ConflictView.tsx",
+          "line": 25,
+          "end_line": 25
+        }
+      ]
+    },
+    {
+      "id": "similargroups",
+      "parent": "desktop",
+      "label": "相似组",
+      "sublabel": "阈值与忽略",
+      "sources": [
+        {
+          "path": "src/apps/desktop/src/features/similar/SimilarView.tsx",
+          "line": 32,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "queuesync",
+      "parent": "desktop",
+      "label": "本地同步队列",
+      "sublabel": "副本之间复制",
+      "sources": [
+        {
+          "path": "src/apps/desktop/src/features/sync/execute.ts",
+          "line": 100,
+          "end_line": 137
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "parent": "desktop",
+      "label": "设置",
+      "sublabel": "扫描根与相似度",
+      "sources": [
+        {
+          "path": "src/apps/desktop/src/features/settings/SettingsView.tsx",
+          "line": 33,
+          "end_line": 35
+        },
+        {
+          "path": "src/apps/desktop/src/features/settings/SettingsView.tsx",
+          "line": 92,
+          "end_line": 95
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "86b62df6-b827-4d65-ae44-f01cfc720c51",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "D:\\个人项目\\manage-skills\\.archify\\workflow-manage-skills-usage-20261127-143200\\candidate.workflow.json",
+  "output": "D:\\个人项目\\manage-skills\\.archify\\workflow-manage-skills-usage-20261127-143200\\manage-skills-usage.html",
+  "specification": {
+    "sha256": "b78fcaae3cd840812ed1e48c36519cf00c268aae4b42cd99bae4927f010d2f28",
+    "bytes": 6607
+  },
+  "artifact": {
+    "sha256": "61ecaeaac59dc9b601cfa2b10263ab695da45d878fecd51e66959012b695908c",
+    "bytes": 937715
+  }
+}

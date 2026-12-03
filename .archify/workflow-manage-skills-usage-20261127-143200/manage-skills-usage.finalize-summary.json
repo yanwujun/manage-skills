@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\个人项目\\manage-skills\\.archify\\workflow-manage-skills-usage-20261127-143200\\candidate.workflow.json",
+    "sha256": "b78fcaae3cd840812ed1e48c36519cf00c268aae4b42cd99bae4927f010d2f28",
+    "bytes": 6607
+  },
+  "artifact": {
+    "path": "D:\\个人项目\\manage-skills\\.archify\\workflow-manage-skills-usage-20261127-143200\\manage-skills-usage.html",
+    "sha256": "61ecaeaac59dc9b601cfa2b10263ab695da45d878fecd51e66959012b695908c",
+    "bytes": 937715
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\个人项目\\manage-skills\\.archify\\workflow-manage-skills-usage-20261127-143200\\manage-skills-usage.finalize.json",
+    "summaryReceipt": "D:\\个人项目\\manage-skills\\.archify\\workflow-manage-skills-usage-20261127-143200\\manage-skills-usage.finalize-summary.json",
+    "browserCheckReceipt": "D:\\个人项目\\manage-skills\\.archify\\workflow-manage-skills-usage-20261127-143200\\manage-skills-usage.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "952df2ec0dc2847e9b9728f873975da4b11650b6",
+    "count": 18
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.0",
+    "availableVersion": "3.3.2",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.2",
+    "severity": "normal",
+    "summary": "Includes archify-pr in default installs, adds offline in-page update notices with Agent prompts, speeds slow update checks, and polishes PR diagrams.",
+    "checkedAt": "2026-11-27T01:57:09.286Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.0 → 3.3.2. A previous check at 2026-11-27T01:57:09.286Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.2. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:932d915f83fdbf44796cc6b20b085455a763491306e1b8dee92047e11dddc0ea"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3445,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}
