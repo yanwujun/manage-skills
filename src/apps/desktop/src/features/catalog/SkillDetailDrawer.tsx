@@ -10,8 +10,9 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { effectiveTags, type SkillRecord } from '@manage-skills/core';
+import { effectiveTags, translationFor, type SkillRecord } from '@manage-skills/core';
 import { readTextFile } from '../../api/fs';
+import { useDataStore } from '../../store';
 
 export interface SkillDetailDrawerProps {
   record: SkillRecord | null;
@@ -26,6 +27,7 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const translations = useDataStore((state) => state.translations);
 
   useEffect(() => {
     if (!open || !record) return;
@@ -48,7 +50,9 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
     };
   }, [open, record]);
 
-  const name = record ? (record.frontmatter.name ?? record.relativePath) : '';
+  const translation = record ? translationFor(translations, record) : undefined;
+  const originalName = record ? (record.frontmatter.name ?? record.relativePath) : '';
+  const name = translation?.nameZh ?? originalName;
 
   return (
     <Drawer
@@ -86,6 +90,17 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
           >
             {record.path}
           </Typography>
+
+          {translation?.nameZh && translation.nameZh !== originalName && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              原名：{originalName}
+            </Typography>
+          )}
+          {translation?.descriptionZh && (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              {translation.descriptionZh}
+            </Typography>
+          )}
 
           <Divider sx={{ my: 1.5 }} />
 

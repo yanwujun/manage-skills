@@ -13,6 +13,7 @@ import { runSource } from './commands/source.js';
 import { runPromote } from './commands/promote.js';
 import { runTarget } from './commands/target.js';
 import { runEmbedding } from './commands/embedding.js';
+import { runTranslateExport, runTranslateImport } from './commands/translate.js';
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
@@ -70,6 +71,32 @@ program
         return;
       }
       process.exitCode = await runClassify({ target, ...options });
+    },
+  );
+
+program
+  .command('translate')
+  .description('管理技能中文译文（translate export --out <file> / translate import <file>）')
+  .argument('[action]', 'export 或 import')
+  .argument('[file]', 'import 时的译文 JSON 文件')
+  .option('--out <file>', 'export 时的输出文件；缺省输出到 stdout')
+  .action(
+    async (action: string | undefined, file: string | undefined, options: { out?: string }) => {
+      if (action === 'export') {
+        process.exitCode = await runTranslateExport({ out: options.out });
+        return;
+      }
+      if (action === 'import') {
+        if (!file) {
+          console.error('用法：manage-skills translate import <译文.json>');
+          process.exitCode = 1;
+          return;
+        }
+        process.exitCode = await runTranslateImport(file);
+        return;
+      }
+      console.error('用法：manage-skills translate export [--out <file>] | translate import <file>');
+      process.exitCode = 1;
     },
   );
 

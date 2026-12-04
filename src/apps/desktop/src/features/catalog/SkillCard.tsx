@@ -1,5 +1,6 @@
 import { Button, Chip, Paper, Stack, Typography } from '@mui/material';
-import { effectiveTags, type SkillRecord } from '@manage-skills/core';
+import { effectiveTags, translationFor, type SkillRecord } from '@manage-skills/core';
+import { useDataStore } from '../../store';
 
 export interface SkillCardProps {
   record: SkillRecord;
@@ -9,7 +10,10 @@ export interface SkillCardProps {
 }
 
 export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardProps) {
-  const name = record.frontmatter.name ?? record.relativePath;
+  const translations = useDataStore((state) => state.translations);
+  const translation = translationFor(translations, record);
+  const name = translation?.nameZh ?? record.frontmatter.name ?? record.relativePath;
+  const description = translation?.descriptionZh ?? record.frontmatter.description ?? '—';
   const tags = effectiveTags(record);
 
   return (
@@ -38,6 +42,15 @@ export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardPr
     >
       <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
         <Typography variant="subtitle2">{name}</Typography>
+        {translation?.descriptionZh && (
+          <Chip
+            size="small"
+            variant="outlined"
+            color="success"
+            label="中"
+            title={record.frontmatter.description ?? ''}
+          />
+        )}
         {record.status === 'invalid' && <Chip size="small" color="error" label="invalid" />}
         {record.stale && <Chip size="small" label="stale" />}
         {record.unreviewed && <Chip size="small" color="warning" label="unreviewed" />}
@@ -62,8 +75,14 @@ export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardPr
         )}
       </Stack>
 
-      <Typography variant="body2" color="text.secondary" noWrap sx={{ mt: 0.5 }}>
-        {record.frontmatter.description ?? '—'}
+      <Typography
+        variant="body2"
+        color="text.secondary"
+        noWrap
+        sx={{ mt: 0.5 }}
+        title={translation?.descriptionZh ? record.frontmatter.description : undefined}
+      >
+        {description}
       </Typography>
 
       <Stack direction="row" spacing={0.5} sx={{ mt: 0.75, flexWrap: 'wrap', gap: 0.5 }}>

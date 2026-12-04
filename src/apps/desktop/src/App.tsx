@@ -19,6 +19,7 @@ import {
   parseSkillFile,
   type ReadOnlyResourceKind,
   type SkillRecord,
+  type TranslationEntry,
 } from '@manage-skills/core';
 import { useDataStore, useUiStore, VIEW_LABELS, type ViewKey } from './store';
 import { allowRoot, appPaths, listWslDistros, readTextFile, type WslDistro } from './api/fs';
@@ -57,6 +58,7 @@ export default function App() {
   const archiveTargets = useUiStore((state) => state.archiveTargets);
   const skills = useDataStore((state) => state.skills);
   const setSkills = useDataStore((state) => state.setSkills);
+  const setTranslations = useDataStore((state) => state.setTranslations);
   const readOnlyResources = useDataStore((state) => state.readOnlyResources);
   const setReadOnlyResources = useDataStore((state) => state.setReadOnlyResources);
 
@@ -90,7 +92,16 @@ export default function App() {
       } catch {
         // 索引不存在：首次使用
       }
+      let translations: Record<string, TranslationEntry> = {};
+      try {
+        const text = await readTextFile(`${paths.manageSkillsDir}\\translations.json`);
+        const data = JSON.parse(text) as { entries?: Record<string, TranslationEntry> };
+        translations = data.entries ?? {};
+      } catch {
+        // 译文文件不存在：全部显示原文
+      }
       setSkills(next);
+      setTranslations(translations);
       setGeneratedAt(generated);
       setWsl(await listWslDistros());
       await refreshResources();

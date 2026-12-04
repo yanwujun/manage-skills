@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import type { AgentId, ReadOnlyResource, SkillRecord } from '@manage-skills/core';
+import type {
+  AgentId,
+  ReadOnlyResource,
+  ReadOnlyResourceKind,
+  SkillRecord,
+  TranslationEntry,
+} from '@manage-skills/core';
 import { DEFAULT_PAGE_SIZE } from './features/catalog/pagination';
 
 export type ViewKey =
@@ -26,10 +32,14 @@ interface UiState {
   view: ViewKey;
   search: string;
   filters: UiFilters;
-  /** 技能列表当前页（会话内保留） */
-  page: number;
-  /** 技能列表每页条数（会话内保留） */
+  /** 各视图当前页码（会话内保留，未出现的视图视为第 1 页） */
+  pages: Partial<Record<ViewKey, number>>;
+  /** 每页条数（六类资源共享，会话内保留） */
   pageSize: number;
+  /** 五类只读资源各自的关键词 */
+  resourceSearch: Partial<Record<ReadOnlyResourceKind, string>>;
+  /** 五类只读资源各自的来源 Agent 筛选，空字符串表示全部 */
+  resourceSource: Partial<Record<ReadOnlyResourceKind, AgentId | ''>>;
   /** 技能对比视图当前 Tab */
   compareTab: 'inventory' | 'conflicts';
   /** 跨根清单左右 Agent */
@@ -48,8 +58,10 @@ interface UiState {
   setView: (view: ViewKey) => void;
   setSearch: (search: string) => void;
   setFilters: (filters: Partial<UiFilters>) => void;
-  setPage: (page: number) => void;
+  setPage: (view: ViewKey, page: number) => void;
   setPageSize: (pageSize: number) => void;
+  setResourceSearch: (kind: ReadOnlyResourceKind, search: string) => void;
+  setResourceSource: (kind: ReadOnlyResourceKind, agent: AgentId | '') => void;
   setCompareTab: (tab: 'inventory' | 'conflicts') => void;
   setCompareAgents: (left: AgentId | '', right: AgentId | '') => void;
   toggleTag: (tag: string) => void;
@@ -77,8 +89,10 @@ export const useUiStore = create<UiState>((set) => ({
   view: 'skills',
   search: '',
   filters: EMPTY_FILTERS,
-  page: 1,
   pageSize: DEFAULT_PAGE_SIZE,
+  pages: {},
+  resourceSearch: {},
+  resourceSource: {},
   compareTab: 'inventory',
   compareLeftAgent: '',
   compareRightAgent: '',
@@ -88,11 +102,28 @@ export const useUiStore = create<UiState>((set) => ({
   similarityThreshold: 0.6,
   prefsError: '',
   setView: (view) => set({ view }),
-  setSearch: (search) => set({ search, page: 1 }),
+  setSearch: (search) =>
+    set((state) => ({ search, pages: { ...state.pages, skills: 1 } })),
   setFilters: (filters) =>
-    set((state) => ({ filters: { ...state.filters, ...filters }, page: 1 })),
-  setPage: (page) => set({ page: Math.max(1, Math.floor(page) || 1) }),
-  setPageSize: (pageSize) => set({ pageSize, page: 1 }),
+    set((state) => ({
+      filters: { ...state.filters, ...filters },
+      pages: { ...state.pages, skills: 1 },
+    })),
+  setPage: (view, page) =>
+    set((state) => ({
+      pages: { ...state.pages, [view]: Math.max(1, Math.floor(page) || 1) },
+    })),
+  setPageSize: (pageSize) => set({ pageSize, pages: {} }),
+  setResourceSearch: (kind, search) =>
+    set((state) => ({
+      resourceSearch: { ...state.resourceSearch, [kind]: search },
+      pages: { ...state.pages, [kind]: 1 },
+    })),
+  setResourceSource: (kind, agent) =>
+    set((state) => ({
+      resourceSource: { ...state.resourceSource, [kind]: agent },
+      pages: { ...state.pages, [kind]: 1 },
+    })),
   setCompareTab: (compareTab) => set({ compareTab }),
   setCompareAgents: (compareLeftAgent, compareRightAgent) =>
     set({ compareLeftAgent, compareRightAgent }),
@@ -106,11 +137,14 @@ export const useUiStore = create<UiState>((set) => ({
             ? state.filters.tags.filter((item) => item !== tag)
             : [...state.filters.tags, tag],
         },
-        page: 1,
+        pages: { ...state.pages, skills: 1 },
       };
     }),
   clearTags: () =>
-    set((state) => ({ filters: { ...state.filters, tags: [] }, page: 1 })),
+    set((state) => ({
+      filters: { ...state.filters, tags: [] },
+      pages: { ...state.pages, skills: 1 },
+    })),
   resetFilters: () => set({ filters: EMPTY_FILTERS }),
   setSelection: (name, value) =>
     set((state) => ({ selections: { ...state.selections, [name]: value } })),
@@ -162,6 +196,9 @@ export const VIEW_LABELS: Record<ViewKey, string> = {
 interface DataState {
   skills: SkillRecord[];
   setSkills: (skills: SkillRecord[]) => void;
+  /** 侧车中文译文，key = SKILL.md 绝对路径 */
+  translations: Record<string, TranslationEntry>;
+  setTranslations: (translations: Record<string, TranslationEntry>) => void;
   /** 非技能只读资源（commands / memory / mcp / hooks / subagents） */
   readOnlyResources: ReadOnlyResource[];
   setReadOnlyResources: (resources: ReadOnlyResource[]) => void;
@@ -170,6 +207,8 @@ interface DataState {
 export const useDataStore = create<DataState>((set) => ({
   skills: [],
   setSkills: (skills) => set({ skills }),
+  translations: {},
+  setTranslations: (translations) => set({ translations }),
   readOnlyResources: [],
   setReadOnlyResources: (readOnlyResources) => set({ readOnlyResources }),
 }));

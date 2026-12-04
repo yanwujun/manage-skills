@@ -1,32 +1,34 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
-import { effectiveTags, type SkillRecord } from '@manage-skills/core';
+import { Box, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
+import { effectiveTags, translationFor, type SkillRecord, type TranslationEntry } from '@manage-skills/core';
 import { useDataStore, useUiStore } from '../../store';
 import { promoteSkillToHub } from '../sources/service';
 import { SkillCard } from './SkillCard';
 import { SkillDetailDrawer } from './SkillDetailDrawer';
 import { TagPanel } from './TagPanel';
-import {
-  PAGE_SIZE_OPTIONS,
-  clampPage,
-  pageCount,
-  paginateSkills,
-} from './pagination';
+import { ListPagination } from './ListPagination';
+import { clampPage, paginateSkills } from './pagination';
 
 /** 列表筛选：关键词、来源（Agent 或 repo:<sourceId>）、状态与标签。 */
 export function filterSkills(
   skills: SkillRecord[],
   search: string,
   filters: { source: string; state: string; tags: string[] },
+  translations: Record<string, TranslationEntry> = {},
 ): SkillRecord[] {
   const keyword = search.trim().toLowerCase();
   return skills.filter((record) => {
     const name = record.frontmatter.name ?? record.relativePath;
-    if (
-      keyword &&
-      !name.toLowerCase().includes(keyword) &&
-      !(record.frontmatter.description ?? '').toLowerCase().includes(keyword)
-    ) {
+    const translation = translationFor(translations, record);
+    const haystack = [
+      name,
+      record.frontmatter.description ?? '',
+      translation?.nameZh ?? '',
+      translation?.descriptionZh ?? '',
+    ]
+      .join('\n')
+      .toLowerCase();
+    if (keyword && !haystack.includes(keyword)) {
       return false;
     }
     if (filters.source) {
@@ -49,13 +51,14 @@ export function filterSkills(
 
 export function SkillList() {
   const skills = useDataStore((state) => state.skills);
+  const translations = useDataStore((state) => state.translations);
   const search = useUiStore((state) => state.search);
   const setSearch = useUiStore((state) => state.setSearch);
   const filters = useUiStore((state) => state.filters);
   const setFilters = useUiStore((state) => state.setFilters);
   const toggleTag = useUiStore((state) => state.toggleTag);
   const clearTags = useUiStore((state) => state.clearTags);
-  const page = useUiStore((state) => state.page);
+  const page = useUiStore((state) => state.pages.skills ?? 1);
   const pageSize = useUiStore((state) => state.pageSize);
   const setPage = useUiStore((state) => state.setPage);
   const setPageSize = useUiStore((state) => state.setPageSize);
@@ -86,11 +89,10 @@ export function SkillList() {
   }, [skills]);
 
   const filtered = useMemo(
-    () => filterSkills(skills, search, filters),
-    [skills, search, filters],
+    () => filterSkills(skills, search, filters, translations),
+    [skills, search, filters, translations],
   );
 
-  const totalPages = pageCount(filtered.length, pageSize);
   const currentPage = clampPage(page, filtered.length, pageSize);
   const paged = useMemo(
     () => paginateSkills(filtered, currentPage, pageSize),
@@ -98,7 +100,7 @@ export function SkillList() {
   );
 
   useEffect(() => {
-    if (page !== currentPage) setPage(currentPage);
+    if (page !== currentPage) setPage('skills', currentPage);
   }, [page, currentPage, setPage]);
 
   const listRef = useRef<HTMLDivElement>(null);
@@ -193,45 +195,13 @@ export function SkillList() {
         )}
       </Box>
 
-      <Stack
-        direction="row"
-        spacing={1}
-        alignItems="center"
-        justifyContent="flex-end"
-        sx={{ mt: 1.5, flexWrap: 'wrap' }}
-      >
-        <Typography variant="body2" color="text.secondary">
-          共 {filtered.length} 条 · 第 {currentPage} / {totalPages} 页
-        </Typography>
-        <Select
-          size="small"
-          value={pageSize}
-          onChange={(event) => setPageSize(Number(event.target.value))}
-          aria-label="每页条数"
-        >
-          {PAGE_SIZE_OPTIONS.map((size) => (
-            <MenuItem key={size} value={size}>
-              {size} 条/页
-            </MenuItem>
-          ))}
-        </Select>
-        <Button
-          size="small"
-          variant="outlined"
-          disabled={currentPage <= 1}
-          onClick={() => setPage(currentPage - 1)}
-        >
-          上一页
-        </Button>
-        <Button
-          size="small"
-          variant="outlined"
-          disabled={currentPage >= totalPages}
-          onClick={() => setPage(currentPage + 1)}
-        >
-          下一页
-        </Button>
-      </Stack>
+      <ListPagination
+        total={filtered.length}
+        page={currentPage}
+        pageSize={pageSize}
+        onPageChange={(next) => setPage('skills', next)}
+        onPageSizeChange={setPageSize}
+      />
 
       <SkillDetailDrawer
         record={selectedRecord}
