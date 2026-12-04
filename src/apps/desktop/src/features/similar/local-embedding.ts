@@ -16,9 +16,17 @@ export async function createDesktopLocalEncoder(modelId: string): Promise<LocalE
     cachedModel = modelId;
     cached = (async () => {
       const { pipeline, env } = await import('@huggingface/transformers');
+      env.allowLocalModels = true;
       env.allowRemoteModels = false;
       env.localModelPath = '/models/';
-      if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = '/wasm/';
+      if (env.backends.onnx.wasm) {
+        // 显式指定随包分发的非 asyncify 构建，避免 ORT 默认请求不存在的 .asyncify 文件，
+        // 在 Tauri 下会回落到 index.html 并被当作 JS 执行（Unexpected token '<'）。
+        env.backends.onnx.wasm.wasmPaths = {
+          mjs: '/wasm/ort-wasm-simd-threaded.mjs',
+          wasm: '/wasm/ort-wasm-simd-threaded.wasm',
+        };
+      }
       try {
         return (await pipeline('feature-extraction', modelId, {
           dtype: 'int8',

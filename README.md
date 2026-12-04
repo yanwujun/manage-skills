@@ -120,7 +120,7 @@ redacted by default — skill bodies are never printed unless you pass `--full`.
 
 ✅ **Core engine, CLI and desktop app are all usable.**
 
-- Engine (`src/packages/core`): scan, classify, audit, hub diff — 477 tests (62 files), 94% core line coverage
+- Engine (`src/packages/core`): scan, classify, audit, hub diff — 478 tests (63 files), 94% core line coverage
 - CLI: 0.1.0 is published on npm (`latest`); `npx manage-skills` works directly, and a global install also provides the `msk` short command. The packed tarball passes a clean-directory install-and-run smoke test
 - Desktop app (Tauri + React): Windows v0.1.2 released; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
 

@@ -43,6 +43,13 @@
 - 未授权路径的读取请求会被 Tauri 后端白名单拒绝；可通过界面「添加扫描根…」显式授权额外目录。
 - 所有写操作仅在用户于同步工作区点击「确认并执行」后触发，且写前自动备份到 `~/.manage-skills/backups/<timestamp>/`。
 
+## 本机向量模型与 CSP
+
+- 本机模型（`bge-small-zh-v1.5`）随应用分发，`script-src` 必须允许 `'wasm-unsafe-eval'` 与 `blob:`；ONNX Runtime 会以 blob 模块方式加载 WASM 工厂。`worker-src` 需允许 `blob:`。
+- `env.allowLocalModels` 必须显式为 `true`、`allowRemoteModels` 为 `false`，否则 Transformers.js 会认为本地与远程模型都被禁用。
+- `wasmPaths` 显式指向 `/wasm/ort-wasm-simd-threaded.mjs` 与 `.wasm`，不要只给目录：ORT 默认会请求不存在的 `.asyncify` 构建，Tauri 回落到 `index.html` 后被当作 JS 执行（`Unexpected token '<'`）。
+- 上述约束由 `src/apps/desktop/test/tauri-csp.test.ts` 盯住 CSP 部分；模型加载失败时相似度页会显示「向量信号不可用」并回退词法。
+
 ## 主题变量
 
 布局尺寸、中性色板、边框色（`--msk-border-default` / `--msk-border-strong`）与状态色定义在 `src/apps/desktop/src/theme.css` 的 CSS 变量中，后续视觉稿替换可直接修改变量而不触及组件逻辑。
