@@ -17,6 +17,7 @@
 - 🩺 **审计检测**——同名不同内容（drift）、同内容不同名（dup）、坏 frontmatter、导致技能静默加载失败的重名冲突
 - 🕘 **版本历史**——每次内容变化都记录全文快照；`history` 时间线、显式 `version bump` 带变更说明、`version-drift` 审计
 - 🧪 **效果评测**——固定用例回放前后两个版本，规则或 rubric 判定，给出「优化有效 / 变差 / 无显著差异」及成本对比
+- 🌐 **中文译文**——为英文技能补充中文名称与描述，桌面端优先展示中文，原文始终保留
 - 📊 **diff 报告**——与权威库（本地目录或 git 仓库）做 hub-and-spoke 对比，输出 markdown + JSON，可进 CI
 
 ## 版本历史
@@ -40,6 +41,17 @@ npx manage-skills eval compare pdf-toolkit --runs 1 --yes
 用例放在 `<技能目录>/evals/cases.json`；通过率差值 ≥10 个百分点判「优化有效 / 变差」。
 详见 [docs/eval.md](./docs/eval.md)。
 
+## 中文译文
+
+```bash
+npx manage-skills translate export --out pending.json   # 导出待翻译技能（名称/描述/hash）
+npx manage-skills translate import translated.json      # 回填译文
+```
+
+译文保存在 `~/.manage-skills/translations.json`，按技能路径与内容 hash 关联，技能内容变化后旧译文自动视为过期。
+桌面端启动或点击「扫描刷新」后读取译文，在卡片与详情中优先显示中文，原文仍保留在详情与悬浮提示中。
+详见 [docs/translate.md](./docs/translate.md)。
+
 ## 源仓库与目标库
 
 ```bash
@@ -57,6 +69,15 @@ npx manage-skills target status
 - 上游新增或修改的技能标 `unreviewed`，未审技能不会进入任何同步计划；`source review` 按技能展示文件变更，可跳过个别技能。
 - `promote` 只把已审技能写入目标仓库本地 clone 的 `kept/`，同名不同来源追加 `--<source-id>`；工具**不**执行 commit / push。
 - 配置写在 `~/.manage-skills/config.json` 的 `sources` 与 `targetRepo`，状态写在 `sources-state.json`。
+
+## 备份清理
+
+每次执行同步会在 `~/.manage-skills/backups/<时间戳>/` 写入完整备份，默认不自动删除：
+
+```bash
+npx manage-skills backup prune --keep 50 --dry-run   # 先看将删除哪些
+npx manage-skills backup prune --keep 50             # 保留最近 50 份
+```
 
 ## 向量相似度
 
@@ -76,21 +97,25 @@ npx manage-skills audit --embedding off # 本次只用词法
 
 桌面端「设置 → 软件更新」可检查 GitHub Releases 上的新版本，确认后自动下载签名安装包、安装并重启；开发模式与无发布版本时不会误报。首个带更新能力的版本仍需手工安装。发布与密钥配置见 [docs/release.md](./docs/release.md)。
 
+桌面端安装包目前仅提供 Windows（NSIS）；技能扫描本身支持 macOS/Linux，但桌面应用尚未提供对应安装包。使用指南见 [docs/desktop.md](./docs/desktop.md)。
+
 ## 隐私承诺
 
 100% 纯本地、零遥测。CLI 不发起网络请求（hub 为远程 git 仓库时仅走你本机的
-git 凭据）；桌面端仅在你主动点击「检查更新」时访问 GitHub Releases；`msk eval` 会显式拉起你本机的 agent CLI，由该 CLI 访问模型。报告默认
-脱敏——不打印技能正文，除非显式传 `--full`。
+git 凭据；远程向量端点需显式配置）。桌面端默认不联网，以下两种情况除外：
+你配置了 git 源（启动后与每小时按到期时间自动拉取，仅访问你配置的源），
+或你主动点击「检查更新」。`msk eval` 会显式拉起你本机的 agent CLI，由该 CLI 访问模型。
+报告默认脱敏——不打印技能正文，除非显式传 `--full`。
 
 ## 项目状态
 
-🚧 **核心引擎已实现；桌面端与 CLI 进行中。**
+✅ **核心引擎、CLI 与桌面端均已可用。**
 
-- 引擎（`src/packages/core`）：盘点扫描、分类、审计、hub diff——106 个测试，行覆盖率约 97%
-- 桌面端（Tauri + React）：见 OpenSpec 变更 [desktop-app](./openspec/changes/desktop-app/proposal.md)
-- CLI：里程碑 2——见 [bootstrap-mvp-cli](./openspec/changes/bootstrap-mvp-cli/proposal.md) 组 8
+- 引擎（`src/packages/core`）：盘点扫描、分类、审计、hub diff——474 个测试（62 个文件），核心引擎行覆盖率 94%
+- CLI：0.1.0 已发布到 npm（`latest`），`npx manage-skills` 可直接使用；全局安装后也可用 `msk` 短命令。发布包通过「干净目录安装后实际运行」烟测
+- 桌面端（Tauri + React）：Windows v0.1.2 已发布，见 GitHub Releases 与 [docs/desktop.md](./docs/desktop.md)
 
-npm 包名 `manage-skills` 已预留（0.0.1 占位已发布）；CLI 发布后 `npx manage-skills` 即可使用。
+发布前质量门禁：`npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`；CI 在 push / pull request 时自动执行同一组检查。
 
 ## License
 

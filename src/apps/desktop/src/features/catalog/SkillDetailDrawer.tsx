@@ -11,7 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import { effectiveTags, translationFor, type SkillRecord } from '@manage-skills/core';
-import { readTextFile } from '../../api/fs';
+import { readTextForDisplay } from '../../api/fs';
 import { useDataStore } from '../../store';
 
 export interface SkillDetailDrawerProps {
@@ -35,7 +35,7 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
     setLoading(true);
     setError('');
     setContent('');
-    void readTextFile(record.path)
+    void readTextForDisplay(record.path)
       .then((text) => {
         if (!cancelled) setContent(text);
       })

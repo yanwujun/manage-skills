@@ -3,6 +3,7 @@
 mod path_policy;
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -417,7 +418,46 @@ fn read_dir(path: String, state: State<AppState>) -> Result<Vec<FsEntry>, String
 #[tauri::command]
 fn read_text_file(path: String, state: State<AppState>) -> Result<String, String> {
     authorize_read(&state, &path)?;
-    fs::read_to_string(&path).map_err(|error| error.to_string())
+    let bytes = fs::read(&path).map_err(|error| error.to_string())?;
+    // 非 UTF-8（如 Windows 中文环境常见的 GBK）按替换符解码，避免整个文件无法查看。
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// 详情页预览上限；超过时只读取前缀并在前端显示截断提示。
+const TEXT_PREVIEW_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TextPreview {
+    text: String,
+    truncated: bool,
+    size: u64,
+}
+
+#[tauri::command]
+fn read_text_file_preview(path: String, state: State<AppState>) -> Result<TextPreview, String> {
+    authorize_read(&state, &path)?;
+    let file = fs::File::open(&path).map_err(|error| error.to_string())?;
+    let size = file
+        .metadata()
+        .map_err(|error| error.to_string())?
+        .len();
+    let truncated = size > TEXT_PREVIEW_MAX_BYTES;
+    let mut buffer = Vec::new();
+    if truncated {
+        file.take(TEXT_PREVIEW_MAX_BYTES)
+            .read_to_end(&mut buffer)
+            .map_err(|error| error.to_string())?;
+    } else {
+        let mut file = file;
+        file.read_to_end(&mut buffer)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(TextPreview {
+        text: String::from_utf8_lossy(&buffer).into_owned(),
+        truncated,
+        size,
+    })
 }
 
 #[tauri::command]
@@ -752,6 +792,7 @@ fn main() {
             remove_root,
             read_dir,
             read_text_file,
+            read_text_file_preview,
             stat,
             list_wsl_distros,
             write_text_file_atomic,

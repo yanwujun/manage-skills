@@ -11,7 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { ReadOnlyResource } from '@manage-skills/core';
-import { readTextFile } from '../../api/fs';
+import { readTextForDisplay } from '../../api/fs';
 import { formatSize, formatTime } from './resource-format';
 
 export interface ResourceDetailDrawerProps {
@@ -32,7 +32,7 @@ export function ResourceDetailDrawer({ item, open, onClose }: ResourceDetailDraw
     setLoading(true);
     setError('');
     setContent('');
-    void readTextFile(item.path)
+    void readTextForDisplay(item.path)
       .then((text) => {
         if (!cancelled) setContent(text);
       })

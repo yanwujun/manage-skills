@@ -16,6 +16,7 @@ you *already own* (not another installer):
 - 🩺 **Audit** — detect same-name-different-content (drift), different-name-same-content (dupes), broken frontmatter, and name/path conflicts that silently break skill loading
 - 🕘 **Version history** — every content change recorded with a full-text snapshot; `history` timeline, explicit `version bump` with change notes, and `version-drift` audit
 - 🧪 **Eval** — replay fixed cases against two versions, judge by rules or rubric, and report whether an optimization improved or regressed pass rate and cost
+- 🌐 **Translations** — add Chinese names and descriptions for English skills; the desktop app shows Chinese first and always keeps the original
 - 📊 **Diff** — hub-and-spoke comparison against a canonical library (local dir or git repo), markdown + JSON reports for CI
 
 ## Version history
@@ -39,6 +40,19 @@ npx manage-skills eval compare pdf-toolkit --runs 1 --yes
 Cases live in `<skill>/evals/cases.json`; pass rate differences of 10 percentage
 points or more count as improved / regressed. See [docs/eval.md](./docs/eval.md).
 
+## Translations
+
+```bash
+npx manage-skills translate export --out pending.json   # list untranslated skills with hashes
+npx manage-skills translate import translated.json      # write translations back
+```
+
+Translations live in `~/.manage-skills/translations.json`, keyed by skill path and
+content hash; a changed skill body makes its old translation stale. The desktop app
+reads translations on startup or after clicking "Scan refresh", shows Chinese names
+and descriptions first, and keeps the original text available in the detail view.
+See [docs/translate.md](./docs/translate.md).
+
 ## Sources and target hub
 
 ```bash
@@ -56,6 +70,16 @@ npx manage-skills target status
 - Skills changed upstream are marked `unreviewed` and never enter a sync plan until reviewed; `source review` shows file-level changes per skill and lets you skip individual ones.
 - `promote` writes only reviewed skills into `kept/` of the target repo's local clone; name collisions across sources get a `--<source-id>` suffix. The tool never commits or pushes.
 - Config lives in `sources` and `targetRepo` in `~/.manage-skills/config.json`; state lives in `sources-state.json`.
+
+## Backup cleanup
+
+Every sync writes a full backup under `~/.manage-skills/backups/<timestamp>/` and
+never deletes old ones automatically:
+
+```bash
+npx manage-skills backup prune --keep 50 --dry-run   # preview what would be removed
+npx manage-skills backup prune --keep 50             # keep the latest 50
+```
 
 ## Vector similarity
 
@@ -77,23 +101,29 @@ The desktop app's Settings → Software update checks GitHub Releases, then down
 a signed installer, installs it and restarts. The first version with update support
 still needs a manual install. Release and signing setup: [docs/release.md](./docs/release.md).
 
+Desktop installers are currently Windows-only (NSIS). Scanning itself supports
+macOS/Linux, but no desktop packages are published for them yet. See
+[docs/desktop.md](./docs/desktop.md).
+
 ## Privacy
 
 100% local. Zero telemetry. The CLI makes no network calls (except your own git
-credentials when the hub is a remote repo); the desktop app only contacts GitHub
-Releases when you explicitly check for updates. `msk eval` explicitly launches
+credentials when the hub is a remote repo; a remote embedding endpoint must be
+configured explicitly). The desktop app stays offline unless you configured git
+sources — then it pulls them on startup and hourly when due, contacting only those
+remotes — or you explicitly click "Check for updates". `msk eval` explicitly launches
 your local agent CLI — that CLI, not manage-skills, talks to the model. Reports are
 redacted by default — skill bodies are never printed unless you pass `--full`.
 
 ## Status
 
-🚧 **Core engine implemented; desktop app and CLI in progress.**
+✅ **Core engine, CLI and desktop app are all usable.**
 
-- Engine (`src/packages/core`): scan, classify, audit, hub diff — 106 tests, ~97% line coverage
-- Desktop app (Tauri + React): see OpenSpec change [desktop-app](./openspec/changes/desktop-app/proposal.md)
-- CLI: milestone 2 — see [bootstrap-mvp-cli](./openspec/changes/bootstrap-mvp-cli/proposal.md) group 8
+- Engine (`src/packages/core`): scan, classify, audit, hub diff — 474 tests (62 files), 94% core line coverage
+- CLI: 0.1.0 is published on npm (`latest`); `npx manage-skills` works directly, and a global install also provides the `msk` short command. The packed tarball passes a clean-directory install-and-run smoke test
+- Desktop app (Tauri + React): Windows v0.1.2 released; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
 
-npm package `manage-skills` is reserved (0.0.1 placeholder published); `npx manage-skills` will work once the CLI ships.
+Pre-release gate: `npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`; CI runs the same checks on push and pull request.
 
 ## License
 

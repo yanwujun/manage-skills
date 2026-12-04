@@ -44,6 +44,9 @@ export function createNodeFs(): FileSystem {
     async removeFile(path) {
       await fsp.rm(path, { force: true });
     },
+    async removeDir(path) {
+      await fsp.rm(path, { recursive: true, force: true });
+    },
     async lstat(path) {
       try {
         const stat = await fsp.lstat(path);

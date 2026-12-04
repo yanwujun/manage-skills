@@ -1,6 +1,6 @@
 {
   "name": "manage-skills",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Audit, organize and sync your agent skills across Claude Code / Cursor / Codex / Hermes. Local-first, read-only by default.",
   "keywords": [
     "agent-skills",
@@ -21,8 +21,8 @@
   "homepage": "https://github.com/yanwujun/manage-skills#readme",
   "type": "module",
   "bin": {
-    "manage-skills": "./dist/cli.js",
-    "msk": "./dist/cli.js"
+    "manage-skills": "dist/cli.js",
+    "msk": "dist/cli.js"
   },
   "main": "./dist/cli.js",
   "exports": {
@@ -43,16 +43,21 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:rust": "rustc --edition 2021 --test src/apps/desktop/src-tauri/src/path_policy.rs -o /tmp/msk-path-policy-tests && /tmp/msk-path-policy-tests",
+    "test:rust": "node scripts/test-path-policy.mjs",
     "lint": "eslint .",
-    "typecheck": "tsc -p src/packages/core/tsconfig.json --pretty false && tsc -p src/apps/cli/tsconfig.json --pretty false",
+    "typecheck": "tsc -p src/packages/core/tsconfig.json --pretty false && tsc -p src/apps/cli/tsconfig.json --pretty false && tsc -p src/apps/desktop/tsconfig.json --pretty false",
     "check:desktop-version": "node scripts/check-desktop-version.mjs",
     "check:pkg": "publint && attw --pack .",
+    "smoke:pack": "npm run build -w @manage-skills/cli && node scripts/smoke-pack.mjs",
+    "prepublishOnly": "npm run smoke:pack",
     "model:fetch": "node scripts/fetch-embedding-model.mjs",
     "model:prepare": "node scripts/prepare-embedding-model.mjs"
   },
   "publishConfig": {
     "access": "public"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.2"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",

@@ -94,7 +94,9 @@ export default function App() {
       }
       let translations: Record<string, TranslationEntry> = {};
       try {
-        const text = await readTextFile(`${paths.manageSkillsDir}\\translations.json`);
+        const text = await readTextFile(
+          `${paths.manageSkillsDir.replace(/[\\/]+$/, '')}/translations.json`,
+        );
         const data = JSON.parse(text) as { entries?: Record<string, TranslationEntry> };
         translations = data.entries ?? {};
       } catch {

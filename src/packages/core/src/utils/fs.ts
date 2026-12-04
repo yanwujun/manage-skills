@@ -28,6 +28,8 @@ export interface FileSystem extends FileSystemReader {
   writeTextFileAtomic(path: string, content: string): Promise<void>;
   mkdirp(path: string): Promise<void>;
   removeFile?(path: string): Promise<void>;
+  /** 递归删除目录（备份清理等场景使用；实现可选择不提供） */
+  removeDir?(path: string): Promise<void>;
   /** 创建符号链接（平台不支持时由实现决定抛错） */
   symlink?(target: string, linkPath: string): Promise<void>;
   readlink?(path: string): Promise<string>;

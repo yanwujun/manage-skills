@@ -39,6 +39,28 @@ export const removeRoot = (path: string): Promise<void> => invoke('remove_root',
 export const readDir = (path: string): Promise<FsEntry[]> => invoke('read_dir', { path });
 export const readTextFile = (path: string): Promise<string> =>
   invoke<string>('read_text_file', { path });
+
+export interface TextPreview {
+  text: string;
+  truncated: boolean;
+  size: number;
+}
+
+export const readTextFilePreview = (path: string): Promise<TextPreview> =>
+  invoke<TextPreview>('read_text_file_preview', { path });
+
+function humanSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 详情/对比页使用：最多读取 2 MB，超出部分明确提示，避免超大文件卡住 WebView。 */
+export async function readTextForDisplay(path: string): Promise<string> {
+  const preview = await readTextFilePreview(path);
+  if (!preview.truncated) return preview.text;
+  return `${preview.text}\n\n[文件共 ${humanSize(preview.size)}，仅显示前 2 MB。完整内容请用外部编辑器打开。]`;
+}
 export const statPath = (path: string): Promise<FileStat | null> => invoke('stat', { path });
 export const listWslDistros = (): Promise<WslDistro[]> => invoke('list_wsl_distros');
 export const writeTextFileAtomic = (path: string, content: string): Promise<void> =>

@@ -124,6 +124,14 @@ export function createMemoryFs(
       files.delete(normalized);
       links.delete(normalized);
     },
+    async removeDir(path) {
+      const normalized = normalizePath(path);
+      const inside = (candidate: string): boolean =>
+        candidate === normalized || candidate.startsWith(`${normalized}/`);
+      for (const key of [...files.keys()]) if (inside(key)) files.delete(key);
+      for (const key of [...links.keys()]) if (inside(key)) links.delete(key);
+      for (const dir of [...dirs]) if (inside(dir)) dirs.delete(dir);
+    },
     async symlink(target, linkPath) {
       const normalized = normalizePath(linkPath);
       links.set(normalized, normalizePath(target));

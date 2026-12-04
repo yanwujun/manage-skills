@@ -13,7 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useDataStore, useUiStore } from '../../store';
-import { readTextFile } from '../../api/fs';
+import { readTextForDisplay } from '../../api/fs';
 import { SideBySideDiff } from '../compare/SideBySideDiff';
 import { buildConflicts } from './conflicts';
 
@@ -44,7 +44,7 @@ export function ConflictView() {
     if (!left || !right) return;
     let cancelled = false;
     setDiff({ key: group.key, loading: true, leftText: null, rightText: null });
-    void Promise.allSettled([readTextFile(left.path), readTextFile(right.path)]).then(
+    void Promise.allSettled([readTextForDisplay(left.path), readTextForDisplay(right.path)]).then(
       ([leftResult, rightResult]) => {
         if (cancelled) return;
         setDiff({

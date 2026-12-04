@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (core + cli + desktop)
+        run: npm run typecheck
+
+      - name: Unit tests with coverage gate
+        run: npm run test:coverage
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Rust path policy tests
+        run: npm run test:rust
+
+      - name: Desktop version consistency
+        run: npm run check:desktop-version
+
+      - name: Package metadata check
+        run: npm run check:pkg
+
+      - name: Packed CLI smoke test
+        run: npm run smoke:pack

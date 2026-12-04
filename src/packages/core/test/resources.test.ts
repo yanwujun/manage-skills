@@ -43,6 +43,21 @@ describe('scanReadOnlyResources', () => {
     });
   });
 
+  it('递归扫描命令与规则子目录，仍按扩展名过滤', async () => {
+    const memory = createMemoryFs({
+      [`${HOME}/.claude/commands/ops/deploy.md`]: '# deploy',
+      [`${HOME}/.claude/commands/ops/notes.txt`]: 'ignored',
+      [`${HOME}/.cursor/rules/frontend/react.mdc`]: 'rule',
+    });
+
+    const resources = await scanReadOnlyResources(memory.fs, { homedir: HOME });
+    const paths = resources.map((item) => item.path);
+
+    expect(paths).toContain(`${HOME}/.claude/commands/ops/deploy.md`);
+    expect(paths).toContain(`${HOME}/.cursor/rules/frontend/react.mdc`);
+    expect(paths).not.toContain(`${HOME}/.claude/commands/ops/notes.txt`);
+  });
+
   it('目录存在但为文件时忽略，不产生误报', async () => {
     const memory = createMemoryFs({ [`${HOME}/.claude/agents`]: 'not-a-dir' });
     const resources = await scanReadOnlyResources(memory.fs, { homedir: HOME });

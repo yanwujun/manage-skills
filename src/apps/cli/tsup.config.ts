@@ -8,7 +8,9 @@ export default defineConfig({
   platform: 'node',
   clean: true,
   sourcemap: true,
-  noExternal: ['@manage-skills/core'],
+  // CLI 发布产物必须自包含：commander 与 yaml 直接打进 dist/cli.js，
+  // 否则根 package.json 不声明依赖时 npx 会因找不到模块直接崩溃。
+  noExternal: ['@manage-skills/core', 'commander', 'yaml'],
   alias: {
     '@manage-skills/core': '../../packages/core/src/index.ts',
   },

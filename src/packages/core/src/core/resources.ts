@@ -64,6 +64,38 @@ function matchesExtension(name: string, extensions?: string[]): boolean {
   return extensions.some((ext) => lower.endsWith(ext));
 }
 
+/** 资源目录最多向下扫描的层数，避免异常深的目录拖慢启动。 */
+const RESOURCE_MAX_DEPTH = 5;
+
+async function collectResourceFiles(
+  fs: FileSystemReader,
+  location: ResourceLocation,
+  directory: string,
+  depth: number,
+  result: ReadOnlyResource[],
+): Promise<void> {
+  if (depth > RESOURCE_MAX_DEPTH) return;
+  const entries = await fs.readDir(directory);
+  for (const entry of entries) {
+    const filePath = joinPath(directory, entry.name);
+    if (entry.isDirectory) {
+      await collectResourceFiles(fs, location, filePath, depth + 1, result);
+      continue;
+    }
+    if (!entry.isFile || !matchesExtension(entry.name, location.extensions)) continue;
+    const fileStat = await fs.stat(filePath);
+    if (!fileStat?.isFile) continue;
+    result.push({
+      kind: location.kind,
+      agent: location.agent,
+      name: entry.name,
+      path: filePath,
+      size: fileStat.size,
+      mtimeMs: fileStat.mtimeMs,
+    });
+  }
+}
+
 /**
  * 扫描 4 个 Agent 的非技能只读资源。
  * 缺失的路径直接跳过，不报错；只读，不写入任何文件。
@@ -93,21 +125,7 @@ export async function scanReadOnlyResources(
     }
 
     if (!stat.isDirectory) continue;
-    const entries = await fs.readDir(target);
-    for (const entry of entries) {
-      if (!entry.isFile || !matchesExtension(entry.name, location.extensions)) continue;
-      const filePath = joinPath(target, entry.name);
-      const fileStat = await fs.stat(filePath);
-      if (!fileStat?.isFile) continue;
-      result.push({
-        kind: location.kind,
-        agent: location.agent,
-        name: entry.name,
-        path: filePath,
-        size: fileStat.size,
-        mtimeMs: fileStat.mtimeMs,
-      });
-    }
+    await collectResourceFiles(fs, location, target, 0, result);
   }
 
   return result.sort((a, b) => a.kind.localeCompare(b.kind) || a.agent.localeCompare(b.agent) || a.name.localeCompare(b.name));

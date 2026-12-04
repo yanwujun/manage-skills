@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Alert,
-  Box,
   Button,
   Chip,
   CircularProgress,
@@ -25,7 +24,7 @@ import {
   type CommonSkill,
   type SkillRecord,
 } from '@manage-skills/core';
-import { readTextFile } from '../../api/fs';
+import { readTextForDisplay } from '../../api/fs';
 import { useDataStore, useUiStore } from '../../store';
 import { SkillDetailDrawer } from '../catalog/SkillDetailDrawer';
 import { SideBySideDiff } from './SideBySideDiff';
@@ -118,7 +117,7 @@ export function CrossRootCompareView() {
     if (!leftRecord || !rightRecord) return;
     let cancelled = false;
     setDiff({ loading: true, leftText: null, rightText: null });
-    void Promise.allSettled([readTextFile(leftRecord.path), readTextFile(rightRecord.path)]).then(
+    void Promise.allSettled([readTextForDisplay(leftRecord.path), readTextForDisplay(rightRecord.path)]).then(
       ([leftResult, rightResult]) => {
         if (cancelled) return;
         setDiff({

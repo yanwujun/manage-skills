@@ -14,6 +14,7 @@ import { runPromote } from './commands/promote.js';
 import { runTarget } from './commands/target.js';
 import { runEmbedding } from './commands/embedding.js';
 import { runTranslateExport, runTranslateImport } from './commands/translate.js';
+import { runBackupPrune } from './commands/backup.js';
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
@@ -97,6 +98,27 @@ program
       }
       console.error('用法：manage-skills translate export [--out <file>] | translate import <file>');
       process.exitCode = 1;
+    },
+  );
+
+program
+  .command('backup')
+  .description('管理同步备份（backup prune 保留最近 N 份，默认 50）')
+  .argument('[action]', 'prune')
+  .option('--keep <n>', '保留最近份数', '50')
+  .option('--dry-run', '只列出将删除的备份')
+  .option('--json', '输出 JSON')
+  .action(
+    async (
+      action: string | undefined,
+      options: { keep?: string; dryRun?: boolean; json?: boolean },
+    ) => {
+      if (action !== 'prune') {
+        console.error('用法：manage-skills backup prune [--keep 50] [--dry-run]');
+        process.exitCode = 1;
+        return;
+      }
+      process.exitCode = await runBackupPrune(options);
     },
   );
 

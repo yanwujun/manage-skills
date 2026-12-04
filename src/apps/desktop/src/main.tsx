@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { CssBaseline, ThemeProvider, createTheme } from '@mui/material';
 import './theme.css';
 import App from './App';
+import { ErrorBoundary } from './ErrorBoundary';
 
 const theme = createTheme({
   palette: { mode: 'light' },
@@ -16,7 +17,9 @@ createRoot(container).render(
   <React.StrictMode>
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </ThemeProvider>
   </React.StrictMode>,
 );
