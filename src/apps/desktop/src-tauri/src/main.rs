@@ -182,6 +182,8 @@ struct AppState {
     home: PathBuf,
     user_roots: Mutex<Vec<String>>,
     settings_path: PathBuf,
+    /// 用户在原生对话框中选择的译文 JSON 路径；仅本次会话有效。
+    translation_grants: Mutex<Vec<String>>,
 }
 
 fn home_dir() -> PathBuf {
@@ -532,6 +534,71 @@ fn remove_file(path: String, state: State<AppState>) -> Result<(), String> {
     }
 }
 
+const TRANSLATION_IMPORT_MAX_BYTES: u64 = 5 * 1024 * 1024;
+const TRANSLATION_WRITE_MAX_BYTES: usize = 20 * 1024 * 1024;
+
+/// 译文导入/导出使用「用户显式选择一次、本次会话有效」的授权，
+/// 不把任意目录加入扫描根，也不扩大常规读写范围。
+fn translation_granted(state: &AppState, path: &str) -> bool {
+    let normalized = normalize_str(path);
+    state
+        .translation_grants
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|item| item.eq_ignore_ascii_case(&normalized))
+}
+
+#[tauri::command]
+fn grant_translation_file(path: String, state: State<AppState>) -> Result<(), String> {
+    let normalized = normalize_str(&path);
+    if !normalized.to_ascii_lowercase().ends_with(".json") {
+        return Err(format!("译文文件必须是 .json：{path}"));
+    }
+    let parent = Path::new(&normalized)
+        .parent()
+        .ok_or_else(|| format!("路径无效：{path}"))?;
+    if !parent.is_dir() {
+        return Err(format!("目录不存在：{}", parent.display()));
+    }
+    let mut grants = state.translation_grants.lock().unwrap();
+    if !grants.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
+        grants.push(normalized);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn read_translation_file(path: String, state: State<AppState>) -> Result<String, String> {
+    if !translation_granted(&state, &path) {
+        return Err(unauthorized(&path));
+    }
+    let meta = fs::metadata(&path).map_err(|error| error.to_string())?;
+    if !meta.is_file() {
+        return Err(format!("不是文件：{path}"));
+    }
+    if meta.len() > TRANSLATION_IMPORT_MAX_BYTES {
+        return Err(format!("译文文件超过 5 MB：{path}"));
+    }
+    let bytes = fs::read(&path).map_err(|error| error.to_string())?;
+    String::from_utf8(bytes).map_err(|_| format!("译文文件不是 UTF-8 编码：{path}"))
+}
+
+#[tauri::command]
+fn write_translation_file(
+    path: String,
+    content: String,
+    state: State<AppState>,
+) -> Result<(), String> {
+    if !translation_granted(&state, &path) {
+        return Err(unauthorized(&path));
+    }
+    if content.len() > TRANSLATION_WRITE_MAX_BYTES {
+        return Err("译文内容超过 20 MB".to_string());
+    }
+    atomic_write(Path::new(&path), &content)
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct GitStatus {
@@ -778,6 +845,7 @@ fn main() {
         home,
         user_roots: Mutex::new(user_roots),
         settings_path,
+        translation_grants: Mutex::new(Vec::new()),
     };
 
     tauri::Builder::default()
@@ -799,6 +867,9 @@ fn main() {
             create_dir,
             copy_file,
             remove_file,
+            grant_translation_file,
+            read_translation_file,
+            write_translation_file,
             git_source_clone,
             git_source_pull,
             git_source_head,

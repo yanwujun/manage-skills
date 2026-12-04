@@ -16,6 +16,7 @@ import { appPaths, listAllowedRoots, removeRoot, type AppPaths } from '../../api
 import { useUiStore } from '../../store';
 import { SourceSettings } from '../sources/SourceSettings';
 import { EmbeddingSettings } from './EmbeddingSettings';
+import { TranslationSettings } from './TranslationSettings';
 import { UpdateSection } from '../update/UpdateSection';
 
 function errorText(error: unknown): string {
@@ -86,6 +87,10 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
       <SourceSettings onIndexChanged={onIndexChanged} />
 
       <EmbeddingSettings />
+
+      <Section title="中文译文">
+        <TranslationSettings />
+      </Section>
 
       <Section title="基本信息">
         <Stack spacing={0.5}>

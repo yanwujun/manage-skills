@@ -50,7 +50,8 @@ npx manage-skills translate import translated.json      # write translations bac
 Translations live in `~/.manage-skills/translations.json`, keyed by skill path and
 content hash; a changed skill body makes its old translation stale. The desktop app
 reads translations on startup or after clicking "Scan refresh", shows Chinese names
-and descriptions first, and keeps the original text available in the detail view.
+and descriptions first, keeps the original text available in the detail view, and
+offers export/import under Settings → 中文译文.
 See [docs/translate.md](./docs/translate.md).
 
 ## Sources and target hub
@@ -119,7 +120,7 @@ redacted by default — skill bodies are never printed unless you pass `--full`.
 
 ✅ **Core engine, CLI and desktop app are all usable.**
 
-- Engine (`src/packages/core`): scan, classify, audit, hub diff — 474 tests (62 files), 94% core line coverage
+- Engine (`src/packages/core`): scan, classify, audit, hub diff — 477 tests (62 files), 94% core line coverage
 - CLI: 0.1.0 is published on npm (`latest`); `npx manage-skills` works directly, and a global install also provides the `msk` short command. The packed tarball passes a clean-directory install-and-run smoke test
 - Desktop app (Tauri + React): Windows v0.1.2 released; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
 

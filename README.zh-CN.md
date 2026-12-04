@@ -49,7 +49,8 @@ npx manage-skills translate import translated.json      # 回填译文
 ```
 
 译文保存在 `~/.manage-skills/translations.json`，按技能路径与内容 hash 关联，技能内容变化后旧译文自动视为过期。
-桌面端启动或点击「扫描刷新」后读取译文，在卡片与详情中优先显示中文，原文仍保留在详情与悬浮提示中。
+桌面端启动或点击「扫描刷新」后读取译文，在卡片与详情中优先显示中文，原文仍保留在详情与悬浮提示中；
+「设置 → 中文译文」可直接导出待翻译清单、导入译文。
 详见 [docs/translate.md](./docs/translate.md)。
 
 ## 源仓库与目标库
@@ -111,7 +112,7 @@ git 凭据；远程向量端点需显式配置）。桌面端默认不联网，�
 
 ✅ **核心引擎、CLI 与桌面端均已可用。**
 
-- 引擎（`src/packages/core`）：盘点扫描、分类、审计、hub diff——474 个测试（62 个文件），核心引擎行覆盖率 94%
+- 引擎（`src/packages/core`）：盘点扫描、分类、审计、hub diff——477 个测试（62 个文件），核心引擎行覆盖率 94%
 - CLI：0.1.0 已发布到 npm（`latest`），`npx manage-skills` 可直接使用；全局安装后也可用 `msk` 短命令。发布包通过「干净目录安装后实际运行」烟测
 - 桌面端（Tauri + React）：Windows v0.1.2 已发布，见 GitHub Releases 与 [docs/desktop.md](./docs/desktop.md)
 

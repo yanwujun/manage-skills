@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
+  buildTranslationExport,
   loadIndex,
   loadTranslations,
-  translationFor,
+  parseTranslationImport,
   upsertTranslations,
   type TranslationEntry,
 } from '@manage-skills/core';
@@ -14,22 +15,6 @@ export interface TranslateExportOptions {
   /** 导出文件；缺省输出到 stdout */
   out?: string;
 }
-
-interface ExportItem {
-  path: string;
-  hash: string;
-  name: string;
-  description: string;
-  nameZh?: string;
-  descriptionZh?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** 已有中文的描述不需要再翻译。 */
-const CJK = /[一-鿿]/;
 
 /** 导出尚未翻译的技能清单（含原文与 hash），供批量翻译后回填。 */
 export async function runTranslateExport(options: TranslateExportOptions): Promise<number> {
@@ -48,21 +33,8 @@ export async function runTranslateExport(options: TranslateExportOptions): Promi
   }
   const entries = translations.file?.entries ?? {};
 
-  const items: ExportItem[] = loaded.index.skills
-    .filter((record) => (record.frontmatter.description ?? '').trim().length > 0)
-    .filter((record) => !CJK.test(record.frontmatter.description ?? ''))
-    .filter((record) => !translationFor(entries, record)?.descriptionZh)
-    .map((record) => ({
-      path: record.path,
-      hash: record.hash,
-      name: record.frontmatter.name ?? record.relativePath,
-      description: record.frontmatter.description ?? '',
-    }));
-
-  const payload = {
-    generatedAt: new Date().toISOString(),
-    skills: items,
-  };
+  const payload = buildTranslationExport(loaded.index.skills, entries);
+  const items = payload.skills;
   const json = `${JSON.stringify(payload, null, 2)}\n`;
 
   if (options.out) {
@@ -72,63 +44,6 @@ export async function runTranslateExport(options: TranslateExportOptions): Promi
     process.stdout.write(json);
   }
   return 0;
-}
-
-interface ParsedEntry {
-  path: string;
-  nameZh?: string;
-  descriptionZh?: string;
-  sourceHash?: string;
-}
-
-function parseImportFile(raw: string, file: string): ParsedEntry[] {
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(`无法解析 ${file}：${error instanceof Error ? error.message : String(error)}`);
-  }
-
-  const list: unknown[] = Array.isArray(data)
-    ? data
-    : isRecord(data) && Array.isArray(data['skills'])
-      ? data['skills']
-      : [];
-
-  if (list.length > 0) {
-    return list.flatMap((item) => {
-      if (!isRecord(item) || typeof item['path'] !== 'string') return [];
-      return [
-        {
-          path: item['path'],
-          nameZh: typeof item['nameZh'] === 'string' ? item['nameZh'] : undefined,
-          descriptionZh:
-            typeof item['descriptionZh'] === 'string' ? item['descriptionZh'] : undefined,
-          sourceHash: typeof item['hash'] === 'string' ? item['hash'] : undefined,
-        },
-      ];
-    });
-  }
-
-  if (isRecord(data) && isRecord(data['entries'])) {
-    return Object.entries(data['entries']).flatMap(([path, value]) => {
-      if (!isRecord(value)) return [];
-      return [
-        {
-          path,
-          nameZh: typeof value['nameZh'] === 'string' ? value['nameZh'] : undefined,
-          descriptionZh:
-            typeof value['descriptionZh'] === 'string' ? value['descriptionZh'] : undefined,
-          sourceHash:
-            typeof value['sourceHash'] === 'string' ? value['sourceHash'] : undefined,
-        },
-      ];
-    });
-  }
-
-  throw new Error(
-    '译文格式不支持：需要 { skills: [...] }、{ entries: { 路径: {...} } } 或顶层数组',
-  );
 }
 
 /** 导入译文（JSON），按技能路径合并；未提供 hash 时用索引中的当前 hash 兜底。 */
@@ -145,9 +60,9 @@ export async function runTranslateImport(file: string): Promise<number> {
     return 1;
   }
 
-  let parsed: ParsedEntry[];
+  let parsed: ReturnType<typeof parseTranslationImport>;
   try {
-    parsed = parseImportFile(raw, file);
+    parsed = parseTranslationImport(raw);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;

@@ -33,7 +33,7 @@ npx manage-skills translate import pending.json
 - 译文保存在 `~/.manage-skills/translations.json`，`schemaVersion` 为 1。
 - 每条译文带 `sourceHash`；技能内容变化后 hash 不一致，旧译文自动视为过期，不会继续展示。
 - 桌面端启动或点击「扫描刷新」时读取译文，卡片与详情优先显示中文；原文仍保留在详情与悬浮提示中。
-- 桌面端目前没有内置导入入口，导入通过上面的 CLI 命令完成。
+- 桌面端「设置 → 中文译文」也提供「导出待翻译 JSON / 导入译文 JSON」，文件通过系统对话框选择；导入后立即刷新界面，无需重启。
 
 ## 注意
 

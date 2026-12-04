@@ -70,6 +70,14 @@ export const copyFile = (from: string, to: string): Promise<void> =>
   invoke('copy_file', { from, to });
 export const removeFile = (path: string): Promise<void> => invoke('remove_file', { path });
 
+/** 译文导入/导出：先登记用户通过原生对话框选择的 JSON，再做读写（仅本次会话有效）。 */
+export const grantTranslationFile = (path: string): Promise<void> =>
+  invoke('grant_translation_file', { path });
+export const readTranslationFile = (path: string): Promise<string> =>
+  invoke<string>('read_translation_file', { path });
+export const writeTranslationFile = (path: string, content: string): Promise<void> =>
+  invoke('write_translation_file', { path, content });
+
 export interface GitStatusInfo {
   branch: string;
   dirty: number;
