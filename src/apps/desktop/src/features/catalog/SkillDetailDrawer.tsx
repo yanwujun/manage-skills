@@ -11,8 +11,10 @@ import {
   Typography,
 } from '@mui/material';
 import { effectiveTags, translationFor, type SkillRecord } from '@manage-skills/core';
+import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import { readTextForDisplay } from '../../api/fs';
 import { useDataStore } from '../../store';
+import { HistoryDrawer } from '../history/HistoryDrawer';
 
 export interface SkillDetailDrawerProps {
   record: SkillRecord | null;
@@ -27,6 +29,7 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const translations = useDataStore((state) => state.translations);
 
   useEffect(() => {
@@ -58,7 +61,10 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
     <Drawer
       anchor="right"
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        setHistoryOpen(false);
+        onClose();
+      }}
       slotProps={{ paper: { sx: { width: 560, maxWidth: '100vw' } } }}
     >
       {record && (
@@ -78,6 +84,10 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
             {record.status === 'invalid' && <Chip size="small" color="error" label="invalid" />}
             {record.stale && <Chip size="small" label="stale" />}
             {record.unreviewed && <Chip size="small" color="warning" label="unreviewed" />}
+            {record.link === 'symlink' && <Chip size="small" color="info" label="symlink" />}
+            {record.category && (
+              <Chip size="small" color="secondary" variant="outlined" label={record.category.value} />
+            )}
             {effectiveTags(record).map((tag) => (
               <Chip key={tag} size="small" variant="outlined" label={tag} />
             ))}
@@ -101,6 +111,17 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
               {translation.descriptionZh}
             </Typography>
           )}
+
+          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<HistoryOutlined />}
+              onClick={() => setHistoryOpen(true)}
+            >
+              版本历史
+            </Button>
+          </Stack>
 
           <Divider sx={{ my: 1.5 }} />
 
@@ -139,6 +160,7 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
           </Typography>
         </Box>
       )}
+      <HistoryDrawer record={record} open={historyOpen} onClose={() => setHistoryOpen(false)} />
     </Drawer>
   );
 }

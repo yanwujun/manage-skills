@@ -9,17 +9,28 @@ import type {
 import { DEFAULT_PAGE_SIZE } from './features/catalog/pagination';
 
 export type ViewKey =
+  | 'overview'
   | 'skills'
   | 'commands'
   | 'memory'
   | 'mcp'
   | 'hooks'
   | 'subagents'
+  | 'audit'
   | 'conflicts'
   | 'similar'
+  | 'diff'
   | 'sources'
   | 'sync'
+  | 'backup'
   | 'settings';
+
+/** 从审计页跳转到技能列表时的聚焦范围。 */
+export interface AuditFocus {
+  kind: string;
+  label: string;
+  paths: string[];
+}
 
 export interface UiFilters {
   /** Agent 名，或 `repo:<sourceId>` 表示某个只读来源 */
@@ -49,6 +60,8 @@ interface UiState {
   selections: Record<string, string>;
   /** 改名副本归档：待归档 SKILL.md 路径 -> 保留的技能路径 */
   archiveTargets: Record<string, string>;
+  /** 审计页跳转后聚焦的技能路径；null 表示不聚焦 */
+  auditFocus: AuditFocus | null;
   /** 已忽略的相似对（无序键 a|b），与 CLI 共享 */
   ignoredPairs: string[];
   /** 相似组展示阈值（默认 0.6），与 CLI 共享 */
@@ -64,6 +77,7 @@ interface UiState {
   setResourceSource: (kind: ReadOnlyResourceKind, agent: AgentId | '') => void;
   setCompareTab: (tab: 'inventory' | 'conflicts') => void;
   setCompareAgents: (left: AgentId | '', right: AgentId | '') => void;
+  setAuditFocus: (focus: AuditFocus | null) => void;
   toggleTag: (tag: string) => void;
   clearTags: () => void;
   resetFilters: () => void;
@@ -96,6 +110,7 @@ export const useUiStore = create<UiState>((set) => ({
   compareTab: 'inventory',
   compareLeftAgent: '',
   compareRightAgent: '',
+  auditFocus: null,
   selections: {},
   archiveTargets: {},
   ignoredPairs: [],
@@ -127,6 +142,8 @@ export const useUiStore = create<UiState>((set) => ({
   setCompareTab: (compareTab) => set({ compareTab }),
   setCompareAgents: (compareLeftAgent, compareRightAgent) =>
     set({ compareLeftAgent, compareRightAgent }),
+  setAuditFocus: (auditFocus) =>
+    set((state) => ({ auditFocus, pages: { ...state.pages, skills: 1 } })),
   toggleTag: (tag) =>
     set((state) => {
       const has = state.filters.tags.includes(tag);
@@ -180,16 +197,20 @@ export const useUiStore = create<UiState>((set) => ({
 }));
 
 export const VIEW_LABELS: Record<ViewKey, string> = {
+  overview: '概览',
   skills: '技能',
   commands: '指令',
   memory: '记忆',
   mcp: 'MCP',
   hooks: 'Hooks',
   subagents: '子代理',
+  audit: '审计',
   conflicts: '技能对比',
   similar: '相似组',
+  diff: '差异报告',
   sources: '来源审阅',
   sync: '同步队列',
+  backup: '备份',
   settings: '设置',
 };
 

@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, MenuItem, Select, Stack, TextField, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  MenuItem,
+  Select,
+  Skeleton,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import SearchOffOutlined from '@mui/icons-material/SearchOffOutlined';
 import { effectiveTags, translationFor, type SkillRecord, type TranslationEntry } from '@manage-skills/core';
 import { useDataStore, useUiStore } from '../../store';
 import { promoteSkillToHub } from '../sources/service';
@@ -49,7 +60,7 @@ export function filterSkills(
   });
 }
 
-export function SkillList() {
+export function SkillList({ loading = false }: { loading?: boolean }) {
   const skills = useDataStore((state) => state.skills);
   const translations = useDataStore((state) => state.translations);
   const search = useUiStore((state) => state.search);
@@ -58,6 +69,9 @@ export function SkillList() {
   const setFilters = useUiStore((state) => state.setFilters);
   const toggleTag = useUiStore((state) => state.toggleTag);
   const clearTags = useUiStore((state) => state.clearTags);
+  const resetFilters = useUiStore((state) => state.resetFilters);
+  const auditFocus = useUiStore((state) => state.auditFocus);
+  const setAuditFocus = useUiStore((state) => state.setAuditFocus);
   const page = useUiStore((state) => state.pages.skills ?? 1);
   const pageSize = useUiStore((state) => state.pageSize);
   const setPage = useUiStore((state) => state.setPage);
@@ -88,10 +102,23 @@ export function SkillList() {
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [skills]);
 
+  const focused = useMemo(() => {
+    if (!auditFocus) return skills;
+    const paths = new Set(auditFocus.paths);
+    return skills.filter((record) => paths.has(record.path));
+  }, [skills, auditFocus]);
+
   const filtered = useMemo(
-    () => filterSkills(skills, search, filters, translations),
-    [skills, search, filters, translations],
+    () => filterSkills(focused, search, filters, translations),
+    [focused, search, filters, translations],
   );
+
+  const clearAllFilters = (): void => {
+    setSearch('');
+    resetFilters();
+    clearTags();
+    setAuditFocus(null);
+  };
 
   const currentPage = clampPage(page, filtered.length, pageSize);
   const paged = useMemo(
@@ -120,6 +147,16 @@ export function SkillList() {
           {message}
         </Typography>
       )}
+      {auditFocus && (
+        <Alert
+          severity="info"
+          sx={{ mb: 1.5 }}
+          onClose={() => setAuditFocus(null)}
+        >
+          正在查看审计结果：{auditFocus.label} · {auditFocus.paths.length} 项
+        </Alert>
+      )}
+
       <Stack direction="row" spacing={1} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
         <TextField
           size="small"
@@ -157,7 +194,7 @@ export function SkillList() {
           <MenuItem value="stale">stale</MenuItem>
         </Select>
         <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
-          {filtered.length} / {skills.length}
+          {filtered.length} / {focused.length}
         </Typography>
       </Stack>
 
@@ -172,11 +209,23 @@ export function SkillList() {
         ref={listRef}
         sx={{ maxHeight: 'calc(100vh - 380px)', minHeight: 240, overflow: 'auto', pr: 0.5 }}
       >
-        {paged.length === 0 ? (
+        {loading && skills.length === 0 ? (
+          <Stack spacing={1}>
+            {Array.from({ length: 6 }, (_, index) => (
+              <Skeleton key={index} variant="rounded" height={78} />
+            ))}
+          </Stack>
+        ) : paged.length === 0 ? (
           <Box sx={{ py: 6, textAlign: 'center' }}>
+            <SearchOffOutlined sx={{ fontSize: 36, color: 'text.disabled', mb: 1 }} />
             <Typography variant="body2" color="text.secondary">
-              没有匹配的技能
+              {skills.length === 0 ? '尚未扫描到技能，点击下方「扫描刷新」开始盘点' : '没有匹配的技能'}
             </Typography>
+            {skills.length > 0 && (
+              <Button size="small" sx={{ mt: 1 }} onClick={clearAllFilters}>
+                清空筛选
+              </Button>
+            )}
           </Box>
         ) : (
           paged.map((record) => (

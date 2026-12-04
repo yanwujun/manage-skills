@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import InboxOutlined from '@mui/icons-material/InboxOutlined';
 import {
   Box,
+  Button,
   Chip,
   List,
   ListItemButton,
@@ -111,31 +113,21 @@ export function ReadOnlyView({ kind, title }: ReadOnlyViewProps) {
 
       {items.length === 0 ? (
         <Box sx={{ py: 6, textAlign: 'center' }}>
+          <InboxOutlined sx={{ fontSize: 36, color: 'text.disabled', mb: 1 }} />
           <Typography variant="body2" color="text.secondary">
             未在各 Agent 的约定位置发现「{title}」资源
           </Typography>
         </Box>
       ) : filtered.length === 0 ? (
         <Box sx={{ py: 6, textAlign: 'center' }}>
+          <InboxOutlined sx={{ fontSize: 36, color: 'text.disabled', mb: 1 }} />
           <Typography variant="body2" color="text.secondary">
             没有匹配的条目，试试清空关键词或切换来源
           </Typography>
           {(search || source) && (
-            <Typography
-              component="button"
-              variant="body2"
-              onClick={clearFilters}
-              sx={{
-                mt: 1,
-                border: 0,
-                bgcolor: 'transparent',
-                color: 'primary.main',
-                cursor: 'pointer',
-                fontSize: 'inherit',
-              }}
-            >
+            <Button size="small" sx={{ mt: 1 }} onClick={clearFilters}>
               清空筛选
-            </Typography>
+            </Button>
           )}
         </Box>
       ) : (

@@ -184,6 +184,8 @@ struct AppState {
     settings_path: PathBuf,
     /// 用户在原生对话框中选择的译文 JSON 路径；仅本次会话有效。
     translation_grants: Mutex<Vec<String>>,
+    /// 用户在原生对话框中选择的本地 hub 目录；仅本次会话有效，只读。
+    hub_grants: Mutex<Vec<String>>,
 }
 
 fn home_dir() -> PathBuf {
@@ -219,8 +221,18 @@ fn is_symlink(path: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn hub_granted(state: &AppState, path: &str) -> bool {
+    let normalized = normalize_str(path);
+    state
+        .hub_grants
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|root| path_policy::is_under(&normalized, root))
+}
+
 fn authorize_read(state: &AppState, path: &str) -> Result<(), String> {
-    if state.policy().can_read(path) {
+    if state.policy().can_read(path) || hub_granted(state, path) {
         Ok(())
     } else {
         Err(unauthorized(path))
@@ -504,6 +516,36 @@ fn write_text_file_atomic(
 ) -> Result<(), String> {
     authorize_write(&state, &path)?;
     atomic_write(Path::new(&path), &content)
+}
+
+#[tauri::command]
+fn remove_dir(path: String, state: State<AppState>) -> Result<(), String> {
+    authorize_remove(&state, &path)?;
+    let home = state.home.to_string_lossy().to_string();
+    let manage_root = normalize_str(&join(&normalize_str(&home), MANAGE_DIR));
+    let normalized = normalize_str(&path);
+    if !path_policy::is_under(&normalized, &manage_root) || normalized.eq_ignore_ascii_case(&manage_root)
+    {
+        return Err(format!("仅允许删除 ~/.manage-skills 内的子目录：{path}"));
+    }
+    match fs::remove_dir_all(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+fn grant_hub_dir(path: String, state: State<AppState>) -> Result<(), String> {
+    let normalized = normalize_str(&path);
+    if !Path::new(&normalized).is_dir() {
+        return Err(format!("目录不存在：{path}"));
+    }
+    let mut grants = state.hub_grants.lock().unwrap();
+    if !grants.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
+        grants.push(normalized);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -846,6 +888,7 @@ fn main() {
         user_roots: Mutex::new(user_roots),
         settings_path,
         translation_grants: Mutex::new(Vec::new()),
+        hub_grants: Mutex::new(Vec::new()),
     };
 
     tauri::Builder::default()
@@ -867,6 +910,8 @@ fn main() {
             create_dir,
             copy_file,
             remove_file,
+            remove_dir,
+            grant_hub_dir,
             grant_translation_file,
             read_translation_file,
             write_translation_file,

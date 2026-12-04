@@ -48,11 +48,11 @@ export function SideBySideDiff({ left, right }: SideBySideDiffProps) {
     if (row.kind === 'same') return 'transparent';
     if (side === 'left') {
       return row.kind === 'removed' || row.kind === 'changed'
-        ? 'rgba(207, 34, 46, 0.08)'
+        ? 'var(--msk-diff-removed-bg)'
         : 'transparent';
     }
     return row.kind === 'added' || row.kind === 'changed'
-      ? 'rgba(26, 127, 55, 0.08)'
+      ? 'var(--msk-diff-added-bg)'
       : 'transparent';
   };
 

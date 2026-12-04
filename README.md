@@ -18,6 +18,7 @@ you *already own* (not another installer):
 - 🧪 **Eval** — replay fixed cases against two versions, judge by rules or rubric, and report whether an optimization improved or regressed pass rate and cost
 - 🌐 **Translations** — add Chinese names and descriptions for English skills; the desktop app shows Chinese first and always keeps the original
 - 📊 **Diff** — hub-and-spoke comparison against a canonical library (local dir or git repo), markdown + JSON reports for CI
+- 🖥️ **Desktop app** — overview, audit summary, version history, backup management and hub diff reports; light/dark/system themes
 
 ## Version history
 
@@ -122,7 +123,7 @@ redacted by default — skill bodies are never printed unless you pass `--full`.
 
 - Engine (`src/packages/core`): scan, classify, audit, hub diff — 478 tests (63 files), 94% core line coverage
 - CLI: 0.1.0 is published on npm (`latest`); `npx manage-skills` works directly, and a global install also provides the `msk` short command. The packed tarball passes a clean-directory install-and-run smoke test
-- Desktop app (Tauri + React): Windows v0.1.2 released; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
+- Desktop app (Tauri + React): Windows v0.2.0 released; light/dark/system themes, overview dashboard, audit summary, version history, backup management and hub diff reports; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
 
 Pre-release gate: `npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`; CI runs the same checks on push and pull request.
 

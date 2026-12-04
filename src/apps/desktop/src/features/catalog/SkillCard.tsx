@@ -9,12 +9,21 @@ export interface SkillCardProps {
   onPromote?: () => void;
 }
 
+const TAG_LIMIT = 3;
+
+/** 技能卡片：名称/描述/来源/状态优先，次要标签与路径收起（路径见悬浮提示与详情）。 */
 export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardProps) {
   const translations = useDataStore((state) => state.translations);
   const translation = translationFor(translations, record);
   const name = translation?.nameZh ?? record.frontmatter.name ?? record.relativePath;
   const description = translation?.descriptionZh ?? record.frontmatter.description ?? '—';
   const tags = effectiveTags(record);
+  const visibleTags = tags.slice(0, TAG_LIMIT);
+  const hiddenTagCount = tags.length - visibleTags.length;
+  const sourceLabel =
+    record.origin === 'source'
+      ? record.sourceLabel ?? record.sourceId ?? 'source'
+      : record.agent;
 
   return (
     <Paper
@@ -22,6 +31,7 @@ export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardPr
       onClick={onSelect}
       role="button"
       tabIndex={0}
+      title={record.path}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -29,7 +39,8 @@ export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardPr
         }
       }}
       sx={{
-        p: 1.5,
+        px: 1.5,
+        py: 1.25,
         cursor: 'pointer',
         borderColor: selected ? 'primary.main' : 'var(--msk-border-default)',
         boxShadow: selected ? '0 0 0 1px var(--msk-status-info)' : 'none',
@@ -40,8 +51,10 @@ export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardPr
         },
       }}
     >
-      <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
-        <Typography variant="subtitle2">{name}</Typography>
+      <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+          {name}
+        </Typography>
         {translation?.descriptionZh && (
           <Chip
             size="small"
@@ -52,50 +65,41 @@ export function SkillCard({ record, selected, onSelect, onPromote }: SkillCardPr
           />
         )}
         {record.status === 'invalid' && <Chip size="small" color="error" label="invalid" />}
-        {record.stale && <Chip size="small" label="stale" />}
+        {record.stale && <Chip size="small" color="warning" variant="outlined" label="stale" />}
         {record.unreviewed && <Chip size="small" color="warning" label="unreviewed" />}
-        {record.origin === 'source' && (
-          <Chip size="small" color="info" variant="outlined" label={record.sourceLabel ?? record.sourceId ?? 'source'} />
-        )}
         {onPromote && (
           <Button
             size="small"
-            variant="outlined"
+            variant="text"
             onClick={(event) => {
               event.stopPropagation();
               onPromote();
             }}
+            sx={{ ml: 'auto', minWidth: 0 }}
           >
             提升到 hub
           </Button>
         )}
-        {record.link === 'symlink' && <Chip size="small" color="info" label="symlink" />}
-        {record.frontmatter.category && (
-          <Chip size="small" color="secondary" variant="outlined" label={record.frontmatter.category} />
-        )}
       </Stack>
 
-      <Typography
-        variant="body2"
-        color="text.secondary"
-        noWrap
-        sx={{ mt: 0.5 }}
-        title={translation?.descriptionZh ? record.frontmatter.description : undefined}
-      >
+      <Typography variant="body2" color="text.secondary" noWrap sx={{ mt: 0.5 }} title={description}>
         {description}
       </Typography>
 
       <Stack direction="row" spacing={0.5} sx={{ mt: 0.75, flexWrap: 'wrap', gap: 0.5 }}>
-        <Chip size="small" variant="outlined" label={record.origin === 'source' ? 'source' : record.agent} />
-        <Chip size="small" variant="outlined" label={record.link === 'symlink' ? 'symlink' : 'copy'} />
-        {tags.map((tag) => (
+        <Chip
+          size="small"
+          variant="outlined"
+          color={record.origin === 'source' ? 'info' : 'default'}
+          label={record.origin === 'source' ? `源 · ${sourceLabel}` : sourceLabel}
+        />
+        {visibleTags.map((tag) => (
           <Chip key={tag} size="small" variant="outlined" label={tag} />
         ))}
+        {hiddenTagCount > 0 && (
+          <Chip size="small" variant="outlined" label={`+${hiddenTagCount}`} />
+        )}
       </Stack>
-
-      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mt: 0.5 }}>
-        {record.path}
-      </Typography>
     </Paper>
   );
 }

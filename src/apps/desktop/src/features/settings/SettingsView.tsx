@@ -15,6 +15,7 @@ import {
 import { appPaths, listAllowedRoots, removeRoot, type AppPaths } from '../../api/fs';
 import { useUiStore } from '../../store';
 import { SourceSettings } from '../sources/SourceSettings';
+import { AppearanceSettings } from './AppearanceSettings';
 import { EmbeddingSettings } from './EmbeddingSettings';
 import { TranslationSettings } from './TranslationSettings';
 import { UpdateSection } from '../update/UpdateSection';
@@ -83,6 +84,10 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
     <Stack spacing={2}>
       {error && <Alert severity="error">{error}</Alert>}
       {prefsError && <Alert severity="warning">{prefsError}</Alert>}
+
+      <Section title="外观">
+        <AppearanceSettings />
+      </Section>
 
       <SourceSettings onIndexChanged={onIndexChanged} />
 

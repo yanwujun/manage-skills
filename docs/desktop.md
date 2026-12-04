@@ -2,10 +2,15 @@
 
 ## 功能概览
 
+- **概览**：一屏展示技能与六类资源数量、同名加载冲突、待执行同步、invalid/stale/unreviewed 计数与索引时间；只使用索引现成数据，不触发相似度或向量计算。
 - **资源目录**：集中查看 Claude Code / Cursor / Codex / Hermes（含 WSL 实例）下的技能，支持关键词搜索、来源/状态/标签组合筛选与分页；点击技能卡片可查看 `SKILL.md` 原文。指令、记忆、MCP、Hooks、子代理提供只读视图，支持关键词搜索、来源 Agent 筛选、分页与点击查看文件原文。
 - **技能对比**：分「跨根清单」与「加载冲突」两个 Tab。跨根清单按 Agent 聚合，列出仅左侧 / 仅右侧 / 两侧共有，同名不同内容可打开双栏文件对比；加载冲突只处理同一 Agent 内同名技能，支持逐条选边（选边不写盘）。
 - **相似组审查**：后台 Web Worker 计算相似度，按分数排序，展示描述/正文分项得分与链式提示，支持查看详情、加入同步队列、标记不是重复与阈值调整。
+- **审计汇总**：按 drift / dup / invalid / name-path-conflict / version-drift 五类分组，点击类别跳转到技能列表并按路径聚焦；只读展示，不写入技能文件。
+- **版本历史**：技能详情抽屉中的「版本历史」展示时间线与相邻两版双栏对比；升号仍由 CLI `version bump` 完成。
 - **同步工作区**：队列展示 → 预演确认 → 逐条备份与原子写入 → 结果页与一键复制恢复命令。
+- **备份管理**：列出 `~/.manage-skills/backups/` 下的备份，按保留份数预览并二次确认删除；默认保留最近 50 份。
+- **差异报告**：选择本地 hub 目录运行 hub-and-spoke 对比，查看仅在 hub / 仅在 agent / 同名不同内容三类结果，并导出 markdown 或 JSON 到 `~/.manage-skills/reports/`；远程 git hub 请使用 CLI `diff`。
 - **中文译文**：读取 `~/.manage-skills/translations.json`，卡片与详情优先显示中文名称/描述；技能内容变化后旧译文自动回退原文。译文导入通过 CLI `translate import`，见 [docs/translate.md](./translate.md)。
 
 > 桌面端安装包当前仅提供 Windows（NSIS）；技能扫描本身支持 macOS/Linux，但桌面应用尚未提供对应安装包。
@@ -41,7 +46,8 @@
 
 - 默认仅读取已授权的 Agent 技能目录及 `~/.manage-skills/` 索引与备份目录。
 - 未授权路径的读取请求会被 Tauri 后端白名单拒绝；可通过界面「添加扫描根…」显式授权额外目录。
-- 所有写操作仅在用户于同步工作区点击「确认并执行」后触发，且写前自动备份到 `~/.manage-skills/backups/<timestamp>/`。
+- 本地 hub 目录通过原生对话框选择后，仅本次会话获得只读授权，不加入扫描根。
+- 写操作仅限三类：同步执行（写前自动备份到 `~/.manage-skills/backups/<timestamp>/`）、备份清理（只允许删除 `~/.manage-skills/backups/` 内的子目录，需预览与二次确认）、差异报告导出（只写入 `~/.manage-skills/reports/`）。
 
 ## 本机向量模型与 CSP
 
@@ -50,9 +56,12 @@
 - `wasmPaths` 显式指向 `/wasm/ort-wasm-simd-threaded.mjs` 与 `.wasm`，不要只给目录：ORT 默认会请求不存在的 `.asyncify` 构建，Tauri 回落到 `index.html` 后被当作 JS 执行（`Unexpected token '<'`）。
 - 上述约束由 `src/apps/desktop/test/tauri-csp.test.ts` 盯住 CSP 部分；模型加载失败时相似度页会显示「向量信号不可用」并回退词法。
 
-## 主题变量
+## 外观与主题
 
-布局尺寸、中性色板、边框色（`--msk-border-default` / `--msk-border-strong`）与状态色定义在 `src/apps/desktop/src/theme.css` 的 CSS 变量中，后续视觉稿替换可直接修改变量而不触及组件逻辑。
+- 设置页「外观」提供三档主题：跟随系统、浅色、深色；侧栏底部图标可循环切换。偏好保存在 `localStorage` 的 `manage-skills:theme`，不写入 CLI 共享配置。
+- 深色底色为分层深灰（`#0d1117` / `#161b22` / `#30363d`），不是纯黑；状态色在深色下单独取值以保证对比度。
+- 首帧主题由 `public/theme-boot.js` 在 `<head>` 阻塞执行后写入 `<html data-theme>`；该脚本走同源加载，不扩大 CSP。
+- 布局尺寸、中性色板、边框色（`--msk-border-default` / `--msk-border-strong`）、状态色与差异高亮（`--msk-diff-added-bg` / `--msk-diff-removed-bg`）定义在 `src/apps/desktop/src/theme.css` 的 CSS 变量中；MUI 主题由 `src/theme/create-theme.ts` 按解析后的模式创建。
 
 ## GitHub Releases 发布说明与 Windows SmartScreen 绕过步骤
 

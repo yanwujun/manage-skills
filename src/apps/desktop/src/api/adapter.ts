@@ -21,6 +21,7 @@ import {
   createDir,
   readDir,
   readTextFile,
+  removeDir,
   removeFile,
   statPath,
   writeTextFileAtomic,
@@ -48,6 +49,7 @@ export function createDesktopFs(): FileSystem {
     writeTextFileAtomic: (path, content) => writeTextFileAtomic(path, content),
     mkdirp: (path) => createDir(path),
     removeFile: (path) => removeFile(path),
+    removeDir: (path) => removeDir(path),
   };
 }
 

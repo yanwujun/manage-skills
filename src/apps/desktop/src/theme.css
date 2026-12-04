@@ -5,7 +5,7 @@
   --msk-radius-sm: 4px;
   --msk-radius-md: 8px;
 
-  /* 中性色板 */
+  /* 中性色板（浅色） */
   --msk-bg-canvas: #ffffff;
   --msk-bg-surface: #f8f9fa;
   --msk-border-subtle: #e2e6ea;
@@ -14,12 +14,63 @@
   --msk-text-primary: #1f2328;
   --msk-text-secondary: #59636e;
 
-  /* 状态色 */
+  /* 状态色（浅色） */
   --msk-status-ok: #1a7f37;
   --msk-status-warn: #9a6700;
   --msk-status-error: #cf222e;
   --msk-status-info: #0969da;
   --msk-status-muted: #6e7781;
+
+  /* 差异高亮（浅色） */
+  --msk-diff-added-bg: rgba(26, 127, 55, 0.08);
+  --msk-diff-removed-bg: rgba(207, 34, 46, 0.08);
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --msk-bg-canvas: #0d1117;
+  --msk-bg-surface: #161b22;
+  --msk-border-subtle: #21262d;
+  --msk-border-default: #30363d;
+  --msk-border-strong: #6e7681;
+  --msk-text-primary: #e6edf3;
+  --msk-text-secondary: #9ba7b4;
+
+  --msk-status-ok: #3fb950;
+  --msk-status-warn: #d29922;
+  --msk-status-error: #f85149;
+  --msk-status-info: #58a6ff;
+  --msk-status-muted: #8b949e;
+
+  --msk-diff-added-bg: rgba(63, 185, 80, 0.12);
+  --msk-diff-removed-bg: rgba(248, 81, 73, 0.12);
+
+  color-scheme: dark;
+}
+
+/* 启动脚本未执行（文件缺失或脚本被禁用）时的系统主题兜底 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --msk-bg-canvas: #0d1117;
+    --msk-bg-surface: #161b22;
+    --msk-border-subtle: #21262d;
+    --msk-border-default: #30363d;
+    --msk-border-strong: #6e7681;
+    --msk-text-primary: #e6edf3;
+    --msk-text-secondary: #9ba7b4;
+
+    --msk-status-ok: #3fb950;
+    --msk-status-warn: #d29922;
+    --msk-status-error: #f85149;
+    --msk-status-info: #58a6ff;
+    --msk-status-muted: #8b949e;
+
+    --msk-diff-added-bg: rgba(63, 185, 80, 0.12);
+    --msk-diff-removed-bg: rgba(248, 81, 73, 0.12);
+
+    color-scheme: dark;
+  }
 }
 
 body {

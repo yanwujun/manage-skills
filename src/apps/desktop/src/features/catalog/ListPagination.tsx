@@ -29,7 +29,7 @@ export function ListPagination({
       spacing={1}
       alignItems="center"
       justifyContent="flex-end"
-      sx={{ mt: 1.5, flexWrap: 'wrap' }}
+      sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider', flexWrap: 'wrap' }}
     >
       <Typography variant="body2" color="text.secondary">
         {showControls

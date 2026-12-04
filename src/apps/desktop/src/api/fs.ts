@@ -69,6 +69,10 @@ export const createDir = (path: string): Promise<void> => invoke('create_dir', {
 export const copyFile = (from: string, to: string): Promise<void> =>
   invoke('copy_file', { from, to });
 export const removeFile = (path: string): Promise<void> => invoke('remove_file', { path });
+/** 递归删除目录：仅允许 ~/.manage-skills 内（备份清理等场景）。 */
+export const removeDir = (path: string): Promise<void> => invoke('remove_dir', { path });
+/** 会话级授权一个本地 hub 目录只读访问（用于差异报告）。 */
+export const grantHubDir = (path: string): Promise<void> => invoke('grant_hub_dir', { path });
 
 /** 译文导入/导出：先登记用户通过原生对话框选择的 JSON，再做读写（仅本次会话有效）。 */
 export const grantTranslationFile = (path: string): Promise<void> =>

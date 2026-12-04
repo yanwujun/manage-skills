@@ -18,6 +18,7 @@
 - 🕘 **版本历史**——每次内容变化都记录全文快照；`history` 时间线、显式 `version bump` 带变更说明、`version-drift` 审计
 - 🧪 **效果评测**——固定用例回放前后两个版本，规则或 rubric 判定，给出「优化有效 / 变差 / 无显著差异」及成本对比
 - 🌐 **中文译文**——为英文技能补充中文名称与描述，桌面端优先展示中文，原文始终保留
+- 🖥️ **桌面端**——概览、审计汇总、版本历史、备份管理与 hub 差异报告；支持浅色/深色/跟随系统主题
 - 📊 **diff 报告**——与权威库（本地目录或 git 仓库）做 hub-and-spoke 对比，输出 markdown + JSON，可进 CI
 
 ## 版本历史
@@ -114,7 +115,7 @@ git 凭据；远程向量端点需显式配置）。桌面端默认不联网，�
 
 - 引擎（`src/packages/core`）：盘点扫描、分类、审计、hub diff——478 个测试（63 个文件），核心引擎行覆盖率 94%
 - CLI：0.1.0 已发布到 npm（`latest`），`npx manage-skills` 可直接使用；全局安装后也可用 `msk` 短命令。发布包通过「干净目录安装后实际运行」烟测
-- 桌面端（Tauri + React）：Windows v0.1.2 已发布，见 GitHub Releases 与 [docs/desktop.md](./docs/desktop.md)
+- 桌面端（Tauri + React）：Windows v0.2.0 已发布，支持浅色/深色/跟随系统主题、概览首页、审计汇总、版本历史、备份管理与差异报告，见 GitHub Releases 与 [docs/desktop.md](./docs/desktop.md)
 
 发布前质量门禁：`npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`；CI 在 push / pull request 时自动执行同一组检查。
 
