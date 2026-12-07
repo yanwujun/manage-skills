@@ -1,4 +1,15 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+
+/**
+ * 演示模式（VITE_DEMO=1）：命令转发到内存虚拟文件系统，供浏览器/容器内截图使用。
+ * 正式构建里该分支是编译期常量 false，会被摇树移除。
+ */
+const DEMO_MODE = import.meta.env.VITE_DEMO === '1';
+
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!DEMO_MODE) return tauriInvoke<T>(command, args);
+  return import('../demo/backend').then((module) => module.invokeDemo<T>(command, args));
+}
 
 export interface FsEntry {
   name: string;

@@ -99,7 +99,7 @@ npx manage-skills audit --embedding off # 本次只用词法
 
 桌面端「设置 → 软件更新」可检查 GitHub Releases 上的新版本，确认后自动下载签名安装包、安装并重启；开发模式与无发布版本时不会误报。首个带更新能力的版本仍需手工安装。发布与密钥配置见 [docs/release.md](./docs/release.md)。
 
-桌面端安装包目前仅提供 Windows（NSIS）；技能扫描本身支持 macOS/Linux，但桌面应用尚未提供对应安装包。使用指南见 [docs/desktop.md](./docs/desktop.md)。
+桌面端安装包目前仅提供 Windows（NSIS）；技能扫描本身支持 macOS/Linux，但桌面应用尚未提供对应安装包。面向使用者的完整图文说明见 [docs/manual.md](./docs/manual.md)，开发向的实现说明见 [docs/desktop.md](./docs/desktop.md)。
 
 ## 隐私承诺
 

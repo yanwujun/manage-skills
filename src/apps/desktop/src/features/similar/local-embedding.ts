@@ -19,14 +19,9 @@ export async function createDesktopLocalEncoder(modelId: string): Promise<LocalE
       env.allowLocalModels = true;
       env.allowRemoteModels = false;
       env.localModelPath = '/models/';
-      if (env.backends.onnx.wasm) {
-        // 显式指定随包分发的非 asyncify 构建，避免 ORT 默认请求不存在的 .asyncify 文件，
-        // 在 Tauri 下会回落到 index.html 并被当作 JS 执行（Unexpected token '<'）。
-        env.backends.onnx.wasm.wasmPaths = {
-          mjs: '/wasm/ort-wasm-simd-threaded.mjs',
-          wasm: '/wasm/ort-wasm-simd-threaded.wasm',
-        };
-      }
+      // 不要覆盖 env.backends.onnx.wasm.wasmPaths：手写路径会让 ORT 用 blob 模块加载工厂，
+      // 工厂无法解析同级 wasm，Tauri 回落到 index.html 后被当作 wasm 编译。
+      // 新版 transformers 已把 asyncify 构建打进包内并用哈希 URL 引用，直接使用即可。
       try {
         return (await pipeline('feature-extraction', modelId, {
           dtype: 'int8',

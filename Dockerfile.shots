@@ -1,0 +1,11 @@
+# 截图专用镜像：官方 Playwright 镜像自带 Chromium 与系统依赖。
+# 额外安装 Noto CJK 字体，否则中文界面会渲染成方块。
+# 镜像 tag 的 Playwright 版本必须与 package.json 的 playwright-core 一致。
+# 项目源码与 node_modules 通过挂载/命名卷提供，镜像内不含业务代码。
+FROM mcr.microsoft.com/playwright:v1.49.1-jammy
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends fonts-noto-cjk \
+  && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app

@@ -53,7 +53,7 @@
 
 - 本机模型（`bge-small-zh-v1.5`）随应用分发，`script-src` 必须允许 `'wasm-unsafe-eval'` 与 `blob:`；ONNX Runtime 会以 blob 模块方式加载 WASM 工厂。`worker-src` 需允许 `blob:`。
 - `env.allowLocalModels` 必须显式为 `true`、`allowRemoteModels` 为 `false`，否则 Transformers.js 会认为本地与远程模型都被禁用。
-- `wasmPaths` 显式指向 `/wasm/ort-wasm-simd-threaded.mjs` 与 `.wasm`，不要只给目录：ORT 默认会请求不存在的 `.asyncify` 构建，Tauri 回落到 `index.html` 后被当作 JS 执行（`Unexpected token '<'`）。
+- 不要覆盖 `env.backends.onnx.wasm.wasmPaths`：手写路径会让 ORT 通过 blob 模块加载工厂，工厂解析不到同级 wasm，Tauri 回落到 `index.html` 后被当作 wasm 编译（`expected magic word`）。当前 transformers 版本自带带哈希的 asyncify 构建，直接使用即可。
 - 上述约束由 `src/apps/desktop/test/tauri-csp.test.ts` 盯住 CSP 部分；模型加载失败时相似度页会显示「向量信号不可用」并回退词法。
 
 ## 外观与主题
@@ -62,6 +62,19 @@
 - 深色底色为分层深灰（`#0d1117` / `#161b22` / `#30363d`），不是纯黑；状态色在深色下单独取值以保证对比度。
 - 首帧主题由 `public/theme-boot.js` 在 `<head>` 阻塞执行后写入 `<html data-theme>`；该脚本走同源加载，不扩大 CSP。
 - 布局尺寸、中性色板、边框色（`--msk-border-default` / `--msk-border-strong`）、状态色与差异高亮（`--msk-diff-added-bg` / `--msk-diff-removed-bg`）定义在 `src/apps/desktop/src/theme.css` 的 CSS 变量中；MUI 主题由 `src/theme/create-theme.ts` 按解析后的模式创建。
+
+## 使用手册截图
+
+`docs/manual.md` 的配图由演示数据在容器内生成，不读取真实用户目录：
+
+```powershell
+.\scripts\shots-in-docker.ps1          # 首次会构建截图镜像，之后复用
+.\scripts\shots-in-docker.ps1 -RebuildImage
+```
+
+- 演示数据在 `src/apps/desktop/src/demo/backend.ts`：`VITE_DEMO=1` 时 `api/fs.ts` 把 Tauri invoke 转发到内存虚拟目录，扫描、审计、相似度仍走 core 的真实逻辑。
+- `scripts/screenshot-manual.mjs` 用 Playwright 固定视口 1296×812、时区 Asia/Shanghai 与主题逐页截图，直接覆盖 `docs/images/manual/`。
+- 镜像 `Dockerfile.shots` 自带 Chromium 与 Noto CJK 字体；截图脚本会隐藏滚动条并展开固定高度的比较列表，避免 Linux 下的裁切色带。
 
 ## GitHub Releases 发布说明与 Windows SmartScreen 绕过步骤
 
