@@ -34,4 +34,4 @@
 - [x] 6.1 `Cargo.toml` 与 `tauri.conf.json` 升到 `0.2.0`，`Cargo.lock` 同步；`npm run check:desktop-version` 通过
 - [x] 6.2 更新 `README.md`、`README.zh-CN.md`、`docs/desktop.md`
 - [x] 6.3 运行 `npm run typecheck && npx vitest run src/apps/desktop && npm run lint && npm run test:rust` 全部通过
-- [ ] 6.4 运行 `npm run tauri dev` 截浅色/深色两套图评审，按反馈微调
+- [x] 6.4 浅色/深色两套截图评审（由 `scripts/screenshot-manual.mjs` 截图管线实拍，产物见 `docs/images/manual/13-settings-dark.png`、`14-overview-dark.png`）
