@@ -59,7 +59,8 @@ export function AuditView() {
   }, [run]);
 
   const openGroup = (group: AuditGroup): void => {
-    setFilters({ source: '', state: '', tags: [] });
+    // 状态可映射的类别同步状态筛选，避免列表已聚焦但筛选器仍显示「全部状态」。
+    setFilters({ source: '', state: group.kind === 'invalid' ? 'invalid' : '', tags: [] });
     setAuditFocus({ kind: group.kind, label: group.label, paths: group.paths });
     setView('skills');
   };

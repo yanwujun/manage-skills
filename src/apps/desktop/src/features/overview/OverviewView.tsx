@@ -84,8 +84,12 @@ export function OverviewView({ generatedAt, queueCount, loading, scanning, onSca
 
   const openView = (view: ViewKey): void => setView(view);
 
-  const openSkillPaths = (label: string, paths: string[]): void => {
-    setFilters({ source: '', state: '', tags: [] });
+  const openSkillPaths = (
+    label: string,
+    paths: string[],
+    state: '' | 'invalid' | 'stale' = '',
+  ): void => {
+    setFilters({ source: '', state, tags: [] });
     setAuditFocus({ kind: label, label, paths });
     setView('skills');
   };
@@ -138,7 +142,11 @@ export function OverviewView({ generatedAt, queueCount, loading, scanning, onSca
           hint="frontmatter 无法解析"
           icon={<ErrorOutlineOutlined fontSize="small" />}
           onClick={() =>
-            openSkillPaths('无效技能', skills.filter((record) => record.status === 'invalid').map((record) => record.path))
+            openSkillPaths(
+              '无效技能',
+              skills.filter((record) => record.status === 'invalid').map((record) => record.path),
+              'invalid',
+            )
           }
           tone={counts.invalid > 0 ? 'error' : 'default'}
         />
@@ -148,7 +156,11 @@ export function OverviewView({ generatedAt, queueCount, loading, scanning, onSca
           hint="源文件已变化"
           icon={<HistoryToggleOffOutlined fontSize="small" />}
           onClick={() =>
-            openSkillPaths('内容已过期', skills.filter((record) => record.stale).map((record) => record.path))
+            openSkillPaths(
+              '内容已过期',
+              skills.filter((record) => record.stale).map((record) => record.path),
+              'stale',
+            )
           }
           tone={counts.stale > 0 ? 'warning' : 'default'}
         />
