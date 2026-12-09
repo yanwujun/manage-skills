@@ -27,7 +27,16 @@ import { readTextFile } from '../../api/fs';
 import { ResourceDetailDrawer } from '../catalog/ResourceDetailDrawer';
 import { SkillDetailDrawer } from '../catalog/SkillDetailDrawer';
 import { WordCloud } from './WordCloud';
-import { aggregateTerms, tokenize, type InsightDoc, type TermSource, type TermStat } from './terms';
+import {
+  aggregateTerms,
+  DEFAULT_STOPWORDS,
+  normalizeStopwords,
+  tokenize,
+  type InsightDoc,
+  type TermSource,
+  type TermStat,
+} from './terms';
+import { loadIgnoredStopwords, saveIgnoredStopwords } from './stopword-prefs';
 
 type SourceScope = TermSource | 'all';
 
@@ -58,7 +67,6 @@ interface LoadedDoc {
 }
 
 interface CachedResult {
-  terms: TermStat[];
   docs: LoadedDoc[];
   failed: number;
 }
@@ -93,8 +101,9 @@ export function InsightsView() {
   const [sourceScope, setSourceScope] = useState<SourceScope>('all');
   const [agent, setAgent] = useState<AgentId | ''>('');
   const [revision, setRevision] = useState(0);
-  const [terms, setTerms] = useState<TermStat[]>([]);
   const [docs, setDocs] = useState<LoadedDoc[]>([]);
+  const [ignoredWords, setIgnoredWords] = useState<string[]>([]);
+  const [showIgnored, setShowIgnored] = useState(false);
   const [selectedTerm, setSelectedTerm] = useState<TermStat | null>(null);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -160,9 +169,32 @@ export function InsightsView() {
   }, [agent, agentOptions]);
 
   useEffect(() => {
+    let active = true;
+    void loadIgnoredStopwords().then((words) => {
+      if (active) setIgnoredWords(words);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const stopwords = useMemo(
+    () => new Set([...DEFAULT_STOPWORDS, ...ignoredWords]),
+    [ignoredWords],
+  );
+
+  const terms = useMemo(
+    () =>
+      aggregateTerms(
+        docs.map<InsightDoc>((doc) => ({ source: doc.source, text: doc.text })),
+        { stopwords },
+      ),
+    [docs, stopwords],
+  );
+
+  useEffect(() => {
     const total = targets.length;
     if (total === 0) {
-      setTerms([]);
       setDocs([]);
       setSelectedTerm(null);
       setProgress({ done: 0, total: 0 });
@@ -173,7 +205,6 @@ export function InsightsView() {
     const key = `${sourceScope}|${agent}|${signatureOf(targets)}`;
     const cached = cache.get(key);
     if (cached) {
-      setTerms(cached.terms);
       setDocs(cached.docs);
       setSelectedTerm(null);
       setProgress({ done: total, total });
@@ -229,11 +260,7 @@ export function InsightsView() {
       );
       if (cancelled || runId.current !== currentRun) return;
 
-      const nextTerms = aggregateTerms(
-        loadedDocs.map<InsightDoc>((doc) => ({ source: doc.source, text: doc.text })),
-      );
-      cache.set(key, { terms: nextTerms, docs: loadedDocs, failed });
-      setTerms(nextTerms);
+      cache.set(key, { docs: loadedDocs, failed });
       setDocs(loadedDocs);
       setSelectedTerm(null);
       setLoading(false);
@@ -250,6 +277,32 @@ export function InsightsView() {
     };
     // revision 用于「刷新」时跳过缓存重新读取
   }, [targets, sourceScope, agent, revision]);
+
+  // 词被忽略后，当前选中项可能已不存在，收起详情。
+  useEffect(() => {
+    if (selectedTerm && !terms.some((term) => term.term === selectedTerm.term)) {
+      setSelectedTerm(null);
+    }
+  }, [terms, selectedTerm]);
+
+  const applyIgnored = (next: string[]): void => {
+    setIgnoredWords(next);
+    void saveIgnoredStopwords(next).catch((error: unknown) => {
+      setError(
+        `忽略列表保存失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  };
+
+  const handleIgnoreTerm = (term: string): void => {
+    if (ignoredWords.includes(term)) return;
+    applyIgnored(normalizeStopwords([...ignoredWords, term]));
+    setSelectedTerm(null);
+  };
+
+  const handleRestoreTerm = (term: string): void => {
+    applyIgnored(ignoredWords.filter((word) => word !== term));
+  };
 
   const matchingDocs = useMemo(() => {
     if (!selectedTerm) return [];
@@ -340,12 +393,46 @@ export function InsightsView() {
         </Stack>
       )}
 
+      {ignoredWords.length > 0 && (
+        <Stack spacing={1}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="caption" color="text.secondary">
+              已忽略 {ignoredWords.length} 个词
+            </Typography>
+            <Button size="small" color="inherit" onClick={() => setShowIgnored((value) => !value)}>
+              {showIgnored ? '收起' : '管理'}
+            </Button>
+          </Stack>
+          {showIgnored && (
+            <Paper variant="outlined" sx={{ p: 1.5 }}>
+              <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+                {ignoredWords.map((word) => (
+                  <Chip
+                    key={word}
+                    size="small"
+                    label={word}
+                    onDelete={() => handleRestoreTerm(word)}
+                  />
+                ))}
+              </Stack>
+            </Paper>
+          )}
+        </Stack>
+      )}
+
       {selectedTerm && (
         <Paper variant="outlined" sx={{ p: 1.5 }}>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
             <Typography variant="subtitle2">
               「{selectedTerm.term}」出现在 {selectedTerm.docs} 个文档中
             </Typography>
+            <Button
+              size="small"
+              color="warning"
+              onClick={() => handleIgnoreTerm(selectedTerm.term)}
+            >
+              忽略此词
+            </Button>
             <Button size="small" color="inherit" onClick={() => setSelectedTerm(null)}>
               收起
             </Button>

@@ -12,6 +12,7 @@
 - [x] 2.3 新增 `features/insights/InsightsView.tsx`：资源类型与 Agent 过滤、读取进度与失败提示、内存缓存、点词列出文档并打开详情
 - [x] 2.4 `store.ts` 增加 `insights` 视图键与标签，`App.tsx` 增加导航与渲染分支
 - [x] 2.5 新增 `src/apps/desktop/test/terms.test.ts` 覆盖分词、停用词、计数上限、来源分布与截断
+- [x] 2.6 扩充内置中英文停用词；新增 `stopword-prefs.ts`，词条详情「忽略此词」写入 `~/.manage-skills/insight-stopwords.json`，支持管理恢复
 
 ## 3. 文档与验证
 

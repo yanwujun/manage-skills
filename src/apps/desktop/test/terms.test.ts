@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateTerms, tokenize, type InsightDoc } from '../src/features/insights/terms';
+import {
+  aggregateTerms,
+  normalizeStopwords,
+  tokenize,
+  type InsightDoc,
+} from '../src/features/insights/terms';
 
 describe('tokenize', () => {
   it('英文按整词小写，忽略代码块与 URL', () => {
@@ -55,5 +60,44 @@ describe('aggregateTerms', () => {
     });
     expect(terms).toHaveLength(2);
     expect(terms[0]?.term).toBe('合同');
+  });
+
+  it('内置停用词覆盖常见英文虚词与中文样板词', () => {
+    const terms = aggregateTerms(
+      [doc('check one for you via across own whether 不要 是否 直接 全部 明确 测试 测试', 'skills')],
+      { minCount: 1 },
+    );
+    const names = terms.map((term) => term.term);
+    for (const word of ['check', 'one', 'for', 'you', 'via', 'across', 'own', 'whether']) {
+      expect(names).not.toContain(word);
+    }
+    for (const word of ['不要', '是否', '直接', '全部', '明确']) {
+      expect(names).not.toContain(word);
+    }
+    expect(names).toContain('测试');
+  });
+
+  it('自定义停用词生效', () => {
+    const terms = aggregateTerms([doc('合同 合同 评审')], {
+      minCount: 1,
+      stopwords: new Set(['合同']),
+    });
+    const names = terms.map((term) => term.term);
+    expect(names).not.toContain('合同');
+    expect(names).toContain('评审');
+  });
+});
+
+describe('normalizeStopwords', () => {
+  it('只保留字符串，去空白、转小写并去重', () => {
+    expect(normalizeStopwords(['  Check ', 'check', 42, '', '税', 'A1'])).toEqual([
+      'a1',
+      'check',
+    ]);
+  });
+
+  it('非数组输入返回空列表', () => {
+    expect(normalizeStopwords(null)).toEqual([]);
+    expect(normalizeStopwords({ ignored: ['x'] })).toEqual([]);
   });
 });

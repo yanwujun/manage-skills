@@ -34,7 +34,7 @@ const ENGLISH_STOPWORDS = [
   'about', 'after', 'again', 'against', 'all', 'also', 'always', 'and', 'another', 'any',
   'are', 'because', 'been', 'before', 'being', 'between', 'both', 'but', 'can', 'cannot',
   'could', 'default', 'does', 'each', 'ensure', 'even', 'every', 'example', 'examples',
-  'file', 'files', 'first', 'following', 'from', 'further', 'get', 'give', 'guide', 'has',
+  'file', 'files', 'first', 'following', 'for', 'from', 'further', 'get', 'give', 'guide', 'has',
   'have', 'here', 'how', 'however', 'include', 'includes', 'including', 'into', 'its', 'just',
   'keep', 'last', 'like', 'make', 'many', 'may', 'more', 'most', 'must', 'need', 'needs',
   'never', 'new', 'next', 'note', 'notes', 'only', 'other', 'our', 'out', 'over', 'path',
@@ -44,6 +44,17 @@ const ENGLISH_STOPWORDS = [
   'through', 'tool', 'tools', 'under', 'until', 'usage', 'use', 'used', 'user', 'users',
   'using', 'value', 'values', 'very', 'want', 'was', 'well', 'were', 'what', 'when', 'where',
   'which', 'while', 'will', 'with', 'within', 'without', 'work', 'working', 'would', 'your',
+  'across', 'actually', 'add', 'added', 'adding', 'adds', 'allow', 'allowed', 'allows',
+  'already', 'along', 'although', 'among', 'anyone', 'anything', 'around', 'available',
+  'behind', 'below', 'call', 'called', 'calls', 'case', 'cases', 'certain', 'check',
+  'checked', 'did', 'doing', 'done', 'either', 'enough', 'etc', 'everyone', 'everything',
+  'except', 'happen', 'happens', 'inside', 'instead', 'know', 'known', 'look', 'looks',
+  'needed', 'neither', 'nor', 'not', 'nothing', 'often', 'one', 'outside', 'own', 'part',
+  'parts', 'place', 'quite', 'rather', 'read', 'really', 'require', 'required', 'requires',
+  'several', 'show', 'shown', 'shows', 'something', 'someone', 'start', 'starts', 'stop',
+  'stops', 'thing', 'things', 'though', 'thus', 'therefore', 'hence', 'toward', 'towards',
+  'try', 'tries', 'turn', 'turns', 'unless', 'upon', 'usually', 'various', 'via', 'way',
+  'ways', 'whether', 'write', 'writes', 'you',
   'agent', 'agents', 'skill', 'skills', 'claude', 'cursor', 'codex', 'hermes', 'markdown',
   'json', 'yaml', 'shell', 'bash', 'command', 'commands', 'script', 'scripts', 'doc', 'docs',
   'name', 'description', 'version', 'title', 'category', 'tags', 'frontmatter', 'metadata',
@@ -58,6 +69,11 @@ const CHINESE_STOPWORDS = [
   '并且', '用于', '根据', '按照', '比如', '如下', '所有', '每个', '各种', '可能', '不会',
   '不能', '没有', '就是', '还是', '只是', '而且', '方面', '情况', '问题', '时候', '地方',
   '东西', '工作', '方式', '方法', '任务', '结果', '步骤', '操作', '功能', '示例', '场景',
+  '不要', '是否', '直接', '全部', '明确', '累积', '选择', '执行', '确认', '版本', '范围',
+  '类型', '说明', '描述', '名称', '标题', '正文', '关键', '常见', '有关', '对于', '关于',
+  '由于', '因此', '从而', '而言', '来说', '上面', '下面', '这里', '那里', '现在', '目前',
+  '一起', '一样', '一般', '一定', '部分', '之间', '内部', '外部', '整个', '统一', '具体',
+  '详细', '正确', '前面', '后面', '最后', '首先', '其次', '再次',
 ];
 
 /** 无分词器时回退到 2-gram：含这些虚词字的片段多半是跨词边界碎片。 */
@@ -69,6 +85,19 @@ export const DEFAULT_STOPWORDS: ReadonlySet<string> = new Set([
   ...ENGLISH_STOPWORDS,
   ...CHINESE_STOPWORDS,
 ]);
+
+/** 规范化用户忽略列表：仅保留长度 ≥2 的字符串，去重并排序。 */
+export function normalizeStopwords(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  for (const item of input) {
+    if (typeof item !== 'string') continue;
+    const word = item.trim().toLowerCase();
+    if (word.length < 2 || seen.has(word)) continue;
+    seen.add(word);
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b));
+}
 
 const CODE_BLOCK = /```[\s\S]*?```/g;
 const INLINE_CODE = /`[^`]*`/g;
