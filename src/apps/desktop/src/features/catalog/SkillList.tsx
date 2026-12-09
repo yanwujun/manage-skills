@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   MenuItem,
   Select,
   Skeleton,
+  Snackbar,
   Stack,
   TextField,
   Typography,
@@ -17,8 +19,10 @@ import {
   type SkillRecord,
   type TranslationEntry,
 } from '@manage-skills/core';
+import { EmptyState } from '../../components/EmptyState';
 import { useDataStore, useUiStore } from '../../store';
-import { promoteSkillToHub } from '../sources/service';
+import { hasTargetRepo, promoteSkillToHub } from '../sources/service';
+import { recordName } from '../sync/queue';
 import { SkillCard } from './SkillCard';
 import { SkillDetailDrawer } from './SkillDetailDrawer';
 import { TagPanel } from './TagPanel';
@@ -90,20 +94,44 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
   const setPageSize = useUiStore((state) => state.setPageSize);
   const [selected, setSelected] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<{ text: string; severity: 'success' | 'error' } | null>(null);
+  const [canPromote, setCanPromote] = useState(false);
+  const selections = useUiStore((state) => state.selections);
+  const archiveTargets = useUiStore((state) => state.archiveTargets);
+
+  useEffect(() => {
+    let cancelled = false;
+    void hasTargetRepo().then((configured) => {
+      if (!cancelled) setCanPromote(configured);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const onPromote = async (record: SkillRecord): Promise<void> => {
-    setMessage('');
+    setNotice(null);
     try {
       const result = await promoteSkillToHub(record);
-      setMessage(
-        `已提升 ${result.result.skillName} -> ${result.result.relativeDir}（${
+      setNotice({
+        text: `已提升 ${result.result.skillName} -> ${result.result.relativeDir}（${
           result.dirty ?? '—'
         } 个未提交文件，目标仓库需手动 commit / push）`,
-      );
+        severity: 'success',
+      });
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      setNotice({
+        text: error instanceof Error ? error.message : String(error),
+        severity: 'error',
+      });
     }
+  };
+
+  const queuedState = (record: SkillRecord): 'keep' | 'archive' | null => {
+    if (archiveTargets[record.path]) return 'archive';
+    const keepPath = selections[recordName(record)];
+    if (keepPath && keepPath !== 'skip' && keepPath === record.path) return 'keep';
+    return null;
   };
 
   const repoOptions = useMemo(() => {
@@ -152,11 +180,6 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
     if (page !== currentPage) setPage('skills', currentPage);
   }, [page, currentPage, setPage]);
 
-  const listRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    listRef.current?.scrollTo({ top: 0 });
-  }, [currentPage, pageSize]);
-
   const selectedRecord = useMemo(
     () => skills.find((record) => record.path === selected) ?? null,
     [skills, selected],
@@ -164,11 +187,6 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
 
   return (
     <Box>
-      {message && (
-        <Typography variant="body2" color="primary" sx={{ mb: 1 }}>
-          {message}
-        </Typography>
-      )}
       <Stack direction="row" spacing={1} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
         <TextField
           size="small"
@@ -216,7 +234,7 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
           <MenuItem value="stale">stale</MenuItem>
         </Select>
         <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
-          {filtered.length} / {focused.length}
+          匹配 {filtered.length} / {focused.length} 条
         </Typography>
       </Stack>
 
@@ -227,10 +245,7 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
         onClearTags={clearTags}
       />
 
-      <Box
-        ref={listRef}
-        sx={{ maxHeight: 'calc(100vh - 380px)', minHeight: 240, overflow: 'auto', pr: 0.5 }}
-      >
+      <Box sx={{ minHeight: 240 }}>
         {loading && skills.length === 0 ? (
           <Stack spacing={1}>
             {Array.from({ length: 6 }, (_, index) => (
@@ -238,28 +253,37 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
             ))}
           </Stack>
         ) : paged.length === 0 ? (
-          <Box sx={{ py: 6, textAlign: 'center' }}>
-            <SearchOffOutlined sx={{ fontSize: 36, color: 'text.disabled', mb: 1 }} />
-            <Typography variant="body2" color="text.secondary">
-              {skills.length === 0 ? '尚未扫描到技能，点击下方「扫描刷新」开始盘点' : '没有匹配的技能'}
-            </Typography>
-            {skills.length > 0 && (
-              <Button size="small" sx={{ mt: 1 }} onClick={clearAllFilters}>
-                清空筛选
-              </Button>
-            )}
-          </Box>
+          <EmptyState
+            plain
+            icon={<SearchOffOutlined />}
+            title={skills.length === 0 ? '尚未扫描到技能' : '没有匹配的技能'}
+            description={
+              skills.length === 0
+                ? '点击右上角「扫描刷新」开始盘点本地与已配置来源中的技能。'
+                : '当前关键词、来源、状态或标签的组合没有命中任何技能。'
+            }
+            action={
+              skills.length > 0 ? (
+                <Button size="small" variant="outlined" onClick={clearAllFilters}>
+                  清空筛选
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           paged.map((record) => (
             <Box key={record.path} sx={{ mb: 1, px: 0.25 }}>
               <SkillCard
                 record={record}
                 selected={selected === record.path}
+                queued={queuedState(record)}
+                canPromote={canPromote}
                 onSelect={() => {
                   setSelected(record.path);
                   setDetailOpen(true);
                 }}
                 onPromote={() => void onPromote(record)}
+                onNotify={(text, severity = 'success') => setNotice({ text, severity })}
               />
             </Box>
           ))
@@ -279,6 +303,17 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
       />
+
+      <Snackbar
+        open={Boolean(notice)}
+        autoHideDuration={4000}
+        onClose={() => setNotice(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity={notice?.severity ?? 'info'} variant="filled" onClose={() => setNotice(null)}>
+          {notice?.text}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }

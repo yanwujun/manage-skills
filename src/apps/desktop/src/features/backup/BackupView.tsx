@@ -14,7 +14,9 @@ import {
   Typography,
 } from '@mui/material';
 import type { PruneBackupsResult } from '@manage-skills/core';
+import BackupOutlined from '@mui/icons-material/BackupOutlined';
 import { listBackups, pruneDesktopBackups, type BackupInfo } from '../../api/backup';
+import { EmptyState } from '../../components/EmptyState';
 import { formatTime } from '../catalog/resource-format';
 
 /** 备份管理：只读列表 + 预览后二次确认删除，保留份数默认 50（与 CLI 一致）。 */
@@ -132,11 +134,12 @@ export function BackupView() {
           <Typography variant="subtitle2">备份列表（{backups.length}）</Typography>
         </Box>
         {backups.length === 0 ? (
-          <Box sx={{ py: 6, textAlign: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              ~/.manage-skills/backups 下还没有备份。执行一次同步后会自动写入。
-            </Typography>
-          </Box>
+          <EmptyState
+            plain
+            icon={<BackupOutlined />}
+            title="还没有备份"
+            description="~/.manage-skills/backups 下暂无备份；执行一次同步后会自动写入。"
+          />
         ) : (
           <Stack divider={<Box sx={{ borderBottom: 1, borderColor: 'divider' }} />}>
             {backups.map((backup) => (

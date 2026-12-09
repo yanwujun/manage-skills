@@ -15,6 +15,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { AgentId, ReadOnlyResource, ReadOnlyResourceKind } from '@manage-skills/core';
+import { EmptyState } from '../../components/EmptyState';
 import { useDataStore, useUiStore } from '../../store';
 import { ListPagination } from './ListPagination';
 import { ResourceDetailDrawer } from './ResourceDetailDrawer';
@@ -112,24 +113,26 @@ export function ReadOnlyView({ kind, title }: ReadOnlyViewProps) {
       </Stack>
 
       {items.length === 0 ? (
-        <Box sx={{ py: 6, textAlign: 'center' }}>
-          <InboxOutlined sx={{ fontSize: 36, color: 'text.disabled', mb: 1 }} />
-          <Typography variant="body2" color="text.secondary">
-            未在各 Agent 的约定位置发现「{title}」资源
-          </Typography>
-        </Box>
+        <EmptyState
+          plain
+          icon={<InboxOutlined />}
+          title={`未发现${title}`}
+          description={`各 Agent 的约定位置中没有找到「${title}」资源。`}
+        />
       ) : filtered.length === 0 ? (
-        <Box sx={{ py: 6, textAlign: 'center' }}>
-          <InboxOutlined sx={{ fontSize: 36, color: 'text.disabled', mb: 1 }} />
-          <Typography variant="body2" color="text.secondary">
-            没有匹配的条目，试试清空关键词或切换来源
-          </Typography>
-          {(search || source) && (
-            <Button size="small" sx={{ mt: 1 }} onClick={clearFilters}>
-              清空筛选
-            </Button>
-          )}
-        </Box>
+        <EmptyState
+          plain
+          icon={<InboxOutlined />}
+          title="没有匹配的条目"
+          description="当前关键词或来源筛选没有命中任何资源。"
+          action={
+            search || source ? (
+              <Button size="small" variant="outlined" onClick={clearFilters}>
+                清空筛选
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           <Box ref={listRef} sx={{ maxHeight: 'calc(100vh - 380px)', minHeight: 240, overflow: 'auto' }}>

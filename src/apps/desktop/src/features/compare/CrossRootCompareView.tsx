@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Alert,
   Button,
   Chip,
   CircularProgress,
@@ -25,6 +24,8 @@ import {
   type SkillRecord,
 } from '@manage-skills/core';
 import { readTextForDisplay } from '../../api/fs';
+import CompareArrowsOutlined from '@mui/icons-material/CompareArrowsOutlined';
+import { EmptyState } from '../../components/EmptyState';
 import { useDataStore, useUiStore } from '../../store';
 import { SkillDetailDrawer } from '../catalog/SkillDetailDrawer';
 import { SideBySideDiff } from './SideBySideDiff';
@@ -77,6 +78,7 @@ export function CrossRootCompareView() {
   const left = useUiStore((state) => state.compareLeftAgent);
   const right = useUiStore((state) => state.compareRightAgent);
   const setCompareAgents = useUiStore((state) => state.setCompareAgents);
+  const setView = useUiStore((state) => state.setView);
   const [search, setSearch] = useState('');
   const [detail, setDetail] = useState<{ record: SkillRecord; side: string } | null>(null);
   const [diffItem, setDiffItem] = useState<CommonSkill | null>(null);
@@ -147,7 +149,18 @@ export function CrossRootCompareView() {
   const common = result?.common.filter((item) => !keyword || item.name.toLowerCase().includes(keyword)) ?? [];
 
   if (agentOptions.length < 2) {
-    return <Alert severity="info">至少需要两个包含技能的 Agent 根目录才能进行跨根对比。</Alert>;
+    return (
+      <EmptyState
+        icon={<CompareArrowsOutlined />}
+        title="至少需要两个 Agent 根目录"
+        description="当前只扫描到一个包含技能的 Agent 根目录，无法进行左右跨根对比。可在「设置」中补充扫描目录后重新扫描。"
+        action={
+          <Button size="small" variant="outlined" onClick={() => setView('settings')}>
+            去设置
+          </Button>
+        }
+      />
+    );
   }
 
   return (

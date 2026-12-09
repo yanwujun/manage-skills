@@ -7,14 +7,21 @@ import {
   CircularProgress,
   Divider,
   Drawer,
+  IconButton,
+  Snackbar,
   Stack,
   Typography,
 } from '@mui/material';
 import { effectiveTags, translationFor, type SkillRecord } from '@manage-skills/core';
+import CloseOutlined from '@mui/icons-material/CloseOutlined';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import FolderOpenOutlined from '@mui/icons-material/FolderOpenOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
-import { readTextForDisplay } from '../../api/fs';
+import { readTextForDisplay, revealInFolder } from '../../api/fs';
+import { formatFullDateTime } from '../../lib/format';
 import { useDataStore } from '../../store';
 import { HistoryDrawer } from '../history/HistoryDrawer';
+import { formatSize } from './resource-format';
 
 export interface SkillDetailDrawerProps {
   record: SkillRecord | null;
@@ -30,6 +37,7 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [note, setNote] = useState('');
   const translations = useDataStore((state) => state.translations);
 
   useEffect(() => {
@@ -57,6 +65,24 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
   const originalName = record ? (record.frontmatter.name ?? record.relativePath) : '';
   const name = translation?.nameZh ?? originalName;
 
+  const copyText = async (text: string, label: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNote(`${label}已复制`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const reveal = async (): Promise<void> => {
+    if (!record) return;
+    try {
+      await revealInFolder(record.path);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <Drawer
       anchor="right"
@@ -69,13 +95,18 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
     >
       {record && (
         <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', height: '100%' }}>
-          <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
-            <Typography variant="h6" sx={{ wordBreak: 'break-word' }}>
-              {name}
-            </Typography>
-            <Button size="small" onClick={onClose}>
-              关闭
-            </Button>
+          <Stack direction="row" spacing={1} alignItems="flex-start" justifyContent="space-between">
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="h6" sx={{ wordBreak: 'break-word' }}>
+                {name}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {formatSize(record.size)} · 修改于 {formatFullDateTime(record.mtimeMs)}
+              </Typography>
+            </Box>
+            <IconButton size="small" aria-label="关闭详情" onClick={onClose}>
+              <CloseOutlined fontSize="small" />
+            </IconButton>
           </Stack>
 
           <Stack direction="row" spacing={0.5} sx={{ mt: 1, flexWrap: 'wrap', gap: 0.5 }}>
@@ -112,7 +143,7 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
             </Typography>
           )}
 
-          <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+          <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', gap: 1 }}>
             <Button
               size="small"
               variant="outlined"
@@ -120,6 +151,31 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
               onClick={() => setHistoryOpen(true)}
             >
               版本历史
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<FolderOpenOutlined />}
+              onClick={() => void reveal()}
+            >
+              打开所在文件夹
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<ContentCopyOutlined />}
+              onClick={() => record && void copyText(record.path, '路径')}
+            >
+              复制路径
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<ContentCopyOutlined />}
+              disabled={loading || !content}
+              onClick={() => void copyText(content, '全文')}
+            >
+              复制全文
             </Button>
           </Stack>
 
@@ -161,6 +217,16 @@ export function SkillDetailDrawer({ record, open, onClose, sideLabel }: SkillDet
         </Box>
       )}
       <HistoryDrawer record={record} open={historyOpen} onClose={() => setHistoryOpen(false)} />
+      <Snackbar
+        open={Boolean(note)}
+        autoHideDuration={3000}
+        onClose={() => setNote('')}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="info" variant="filled" onClose={() => setNote('')}>
+          {note}
+        </Alert>
+      </Snackbar>
     </Drawer>
   );
 }

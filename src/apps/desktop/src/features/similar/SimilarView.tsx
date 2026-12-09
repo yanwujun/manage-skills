@@ -19,6 +19,8 @@ import {
   Typography,
 } from '@mui/material';
 import { effectiveTags, type SimilarityGroup, type SkillRecord } from '@manage-skills/core';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import { EmptyState } from '../../components/EmptyState';
 import { useDataStore, useUiStore } from '../../store';
 import { readTextFile } from '../../api/fs';
 import { TagPanel } from '../catalog/TagPanel';
@@ -230,27 +232,33 @@ export function SimilarView() {
       )}
 
       {!computing && visibleGroups.length === 0 ? (
-        <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', mt: 2 }}>
-          <Typography variant="subtitle1" gutterBottom>
-            未发现近似重复
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            当前展示阈值为 {threshold.toFixed(2)}，所有技能相似度均低于该阈值
-            {selectedTags.length > 0 ? '（或未匹配当前标签筛选）' : ''}。
-          </Typography>
-          <Stack direction="row" spacing={1} justifyContent="center">
-            {threshold > 0.4 && (
-              <Button size="small" variant="outlined" onClick={() => setThreshold(Number((threshold - 0.1).toFixed(2)))}>
-                降低阈值至 {Math.max(0.3, threshold - 0.1).toFixed(2)}
-              </Button>
-            )}
-            {selectedTags.length > 0 && (
-              <Button size="small" variant="outlined" onClick={() => setSelectedTags([])}>
-                清除标签筛选
-              </Button>
-            )}
-          </Stack>
-        </Paper>
+        <Box sx={{ mt: 2 }}>
+          <EmptyState
+            icon={<ContentCopyOutlined />}
+            title="未发现近似重复"
+            description={`当前展示阈值为 ${threshold.toFixed(2)}，所有技能相似度均低于该阈值${
+              selectedTags.length > 0 ? '（或未匹配当前标签筛选）' : ''
+            }。`}
+            action={
+              <>
+                {threshold > 0.4 && (
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => setThreshold(Number((threshold - 0.1).toFixed(2)))}
+                  >
+                    降低阈值至 {Math.max(0.3, threshold - 0.1).toFixed(2)}
+                  </Button>
+                )}
+                {selectedTags.length > 0 && (
+                  <Button size="small" variant="outlined" onClick={() => setSelectedTags([])}>
+                    清除标签筛选
+                  </Button>
+                )}
+              </>
+            }
+          />
+        </Box>
       ) : (
         <Stack spacing={1.5}>
           {visibleGroups.map((group) => (

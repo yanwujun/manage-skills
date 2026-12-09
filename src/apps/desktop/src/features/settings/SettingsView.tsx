@@ -12,8 +12,19 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { appPaths, listAllowedRoots, removeRoot, type AppPaths } from '../../api/fs';
-import { removeDesktopScanRoot } from '../../api/adapter';
+import AddOutlined from '@mui/icons-material/AddOutlined';
+import { open } from '@tauri-apps/plugin-dialog';
+import { REGISTERED_ADAPTERS } from '@manage-skills/core';
+import {
+  allowRoot,
+  appPaths,
+  listAllowedRoots,
+  listWslDistros,
+  removeRoot,
+  type AppPaths,
+  type WslDistro,
+} from '../../api/fs';
+import { addDesktopScanRoot, removeDesktopScanRoot } from '../../api/adapter';
 import { useUiStore } from '../../store';
 import { SourceSettings } from '../sources/SourceSettings';
 import { AUDIT_KIND_META } from '../audit/audit-groups';
@@ -36,12 +47,21 @@ function formatTime(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography variant="subtitle2" sx={{ mb: 1 }}>
-        {title}
-      </Typography>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1, gap: 1 }}>
+        <Typography variant="subtitle2">{title}</Typography>
+        {action}
+      </Stack>
       {children}
     </Paper>
   );
@@ -60,7 +80,9 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
 
   const [paths, setPaths] = useState<AppPaths | null>(null);
   const [roots, setRoots] = useState<string[]>([]);
+  const [wsl, setWsl] = useState<WslDistro[]>([]);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const reloadRoots = async (): Promise<void> => {
     setRoots(await listAllowedRoots());
@@ -70,10 +92,15 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
     let cancelled = false;
     const load = async () => {
       try {
-        const [nextPaths, nextRoots] = await Promise.all([appPaths(), listAllowedRoots()]);
+        const [nextPaths, nextRoots, nextWsl] = await Promise.all([
+          appPaths(),
+          listAllowedRoots(),
+          listWslDistros().catch(() => [] as WslDistro[]),
+        ]);
         if (!cancelled) {
           setPaths(nextPaths);
           setRoots(nextRoots);
+          setWsl(nextWsl);
         }
       } catch (err) {
         if (!cancelled) setError(errorText(err));
@@ -85,8 +112,24 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
     };
   }, []);
 
+  const onAddRoot = async (): Promise<void> => {
+    const selected = await open({ directory: true, multiple: false });
+    if (typeof selected !== 'string') return;
+    setError('');
+    setNotice('');
+    try {
+      await addDesktopScanRoot(selected);
+      await allowRoot(selected);
+      await reloadRoots();
+      setNotice(`已添加扫描根：${selected}`);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   const onRemoveRoot = async (path: string): Promise<void> => {
     setError('');
+    setNotice('');
     try {
       await removeDesktopScanRoot(path);
       await removeRoot(path);
@@ -99,6 +142,7 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
   return (
     <Stack spacing={2}>
       {error && <Alert severity="error">{error}</Alert>}
+      {notice && <Alert severity="success">{notice}</Alert>}
       {prefsError && <Alert severity="warning">{prefsError}</Alert>}
 
       <Section title="外观">
@@ -119,12 +163,31 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
           <Typography variant="body2">共享配置（CLI 与桌面端共用）：{paths?.config ?? '—'}</Typography>
           <Typography variant="body2">桌面授权配置：{paths?.desktopSettings ?? '—'}</Typography>
           <Typography variant="body2">应用版本：{paths?.version ?? '—'}</Typography>
+          <Typography variant="body2">已识别的 Agent：{REGISTERED_ADAPTERS.join(' / ')}</Typography>
+          <Typography variant="body2">
+            WSL 实例：
+            {wsl.length > 0
+              ? wsl.map((item) => `${item.name}${item.reachable ? '' : '（不可达）'}`).join('、')
+              : '未检测到'}
+          </Typography>
         </Stack>
       </Section>
 
       <UpdateSection />
 
-      <Section title="已授权扫描根">
+      <Section
+        title="已授权扫描根"
+        action={
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<AddOutlined />}
+            onClick={() => void onAddRoot()}
+          >
+            添加扫描根…
+          </Button>
+        }
+      >
         {roots.length === 0 ? (
           <Typography variant="body2" color="text.secondary">
             尚未添加自定义扫描根。默认的 Agent 目录（.claude / .cursor / .codex / .hermes）始终可读。

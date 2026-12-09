@@ -291,6 +291,18 @@ export async function sourceStateOf(id: string): Promise<SourcePullState | null>
   return getSourceState(ctx.fs, ctx.statePath, id);
 }
 
+/** 桌面上是否已配置目标权威仓库；用于决定「提升到 hub」是否展示。 */
+export async function hasTargetRepo(): Promise<boolean> {
+  try {
+    const ctx = await context();
+    const loaded = await loadConfig(ctx.fs, ctx.configPath);
+    if (loaded.error) return false;
+    return Boolean(getTargetRepoConfig(loaded.config));
+  } catch {
+    return false;
+  }
+}
+
 /** 桌面端提升：目标 clone 解析 + 受控 copy_dir，不 commit / push。 */
 export async function promoteSkillToHub(record: SkillRecord): Promise<{
   result: PromotionResult;

@@ -13,6 +13,8 @@ import {
   Typography,
 } from '@mui/material';
 import { useDataStore, useUiStore } from '../../store';
+import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
+import { EmptyState } from '../../components/EmptyState';
 import { readTextForDisplay } from '../../api/fs';
 import { SideBySideDiff } from '../compare/SideBySideDiff';
 import { buildConflicts } from './conflicts';
@@ -31,6 +33,7 @@ export function ConflictView() {
   const selections = useUiStore((state) => state.selections);
   const setSelection = useUiStore((state) => state.setSelection);
   const clearSelection = useUiStore((state) => state.clearSelection);
+  const setView = useUiStore((state) => state.setView);
 
   const groups = useMemo(() => buildConflicts(skills), [skills]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -68,11 +71,16 @@ export function ConflictView() {
 
   if (groups.length === 0) {
     return (
-      <Box sx={{ py: 6, textAlign: 'center' }}>
-        <Typography variant="body2" color="text.secondary">
-          没有加载冲突。跨 Agent 的同名差异请到「跨根清单」查看。
-        </Typography>
-      </Box>
+      <EmptyState
+        icon={<CallSplitOutlined />}
+        title="没有加载冲突"
+        description="当前索引中没有跨 Agent 的同名差异。跨根清单提供更完整的左右对照视图。"
+        action={
+          <Button size="small" variant="outlined" onClick={() => setView('diff')}>
+            去跨根清单
+          </Button>
+        }
+      />
     );
   }
 

@@ -17,6 +17,9 @@ import {
   Typography,
 } from '@mui/material';
 import { sourceIdFor, type SourceConfig } from '@manage-skills/core';
+import CheckCircleOutlineOutlined from '@mui/icons-material/CheckCircleOutlineOutlined';
+import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
+import { EmptyState } from '../../components/EmptyState';
 import {
   confirmReview,
   loadReview,
@@ -129,9 +132,16 @@ export function SourceReviewView({ onIndexChanged }: SourceReviewViewProps) {
       <Divider />
 
       {!data || data.changes.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          没有待审变更。拉取源后，上游新增或修改的技能会出现在这里。
-        </Typography>
+        <EmptyState
+          plain
+          icon={sources.length === 0 ? <FactCheckOutlined /> : <CheckCircleOutlineOutlined />}
+          title={sources.length === 0 ? '尚未接入已确认的源' : '没有待审变更'}
+          description={
+            sources.length === 0
+              ? '先在「来源」页拉取并确认一个源，再回到这里审阅上游新增或修改的技能。'
+              : '已确认源的上游内容与审阅基准一致；上游发生变化后会自动出现在这里。'
+          }
+        />
       ) : (
         <Paper variant="outlined">
           <List dense disablePadding>

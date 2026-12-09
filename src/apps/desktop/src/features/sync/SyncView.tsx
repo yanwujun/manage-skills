@@ -10,9 +10,11 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import SyncOutlined from '@mui/icons-material/SyncOutlined';
 import { appPaths, readTextFile } from '../../api/fs';
 import { scanAndSaveIndex } from '../../api/adapter';
 import type { SkillRecord } from '@manage-skills/core';
+import { EmptyState } from '../../components/EmptyState';
 import { useDataStore, useUiStore } from '../../store';
 import { buildSyncQueue, failedQueueItems, selectionNamesToClear, summarizeQueue } from './queue';
 import { executeSyncQueue, type SyncOutcome } from './execute';
@@ -26,6 +28,7 @@ export function SyncView() {
   const archiveTargets = useUiStore((state) => state.archiveTargets);
   const clearSelection = useUiStore((state) => state.clearSelection);
   const clearArchiveTargets = useUiStore((state) => state.clearArchiveTargets);
+  const setView = useUiStore((state) => state.setView);
 
   const queue = useMemo(
     () => buildSyncQueue(skills, selections, archiveTargets),
@@ -138,14 +141,21 @@ export function SyncView() {
           </Stack>
 
           {queue.length === 0 ? (
-            <Box sx={{ py: 6, textAlign: 'center' }}>
-              <Typography variant="body2" color="text.secondary">
-                暂无待同步项
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                在「同名冲突」或「相似组」中选择要保留的版本后，条目会出现在这里
-              </Typography>
-            </Box>
+            <EmptyState
+              icon={<SyncOutlined />}
+              title="暂无待同步项"
+              description="在「同名冲突」或「相似组」中选择要保留的版本后，条目会出现在这里；也可以直接去这两个页面开始筛选。"
+              action={
+                <>
+                  <Button size="small" variant="outlined" onClick={() => setView('conflicts')}>
+                    去同名冲突
+                  </Button>
+                  <Button size="small" variant="outlined" onClick={() => setView('similar')}>
+                    去相似组
+                  </Button>
+                </>
+              }
+            />
           ) : (
             <Paper variant="outlined" sx={{ mb: 2 }}>
               {queue.map((item) => (
@@ -195,29 +205,31 @@ export function SyncView() {
             </Box>
           )}
 
-          <Stack direction="row" spacing={1}>
-            <Button
-              variant="outlined"
-              size="small"
-              disabled={queue.length === 0 || phase === 'running'}
-              onClick={() => setPhase(phase === 'preview' ? 'idle' : 'preview')}
-            >
-              预演
-            </Button>
-            <Button
-              variant="contained"
-              size="small"
-              disabled={queue.length === 0 || phase !== 'preview'}
-              onClick={() => void onExecute()}
-            >
-              确认并执行
-            </Button>
-            {phase === 'preview' && (
-              <Button size="small" onClick={() => setPhase('idle')}>
-                取消
+          {queue.length > 0 && (
+            <Stack direction="row" spacing={1}>
+              <Button
+                variant="outlined"
+                size="small"
+                disabled={phase === 'running'}
+                onClick={() => setPhase(phase === 'preview' ? 'idle' : 'preview')}
+              >
+                预演
               </Button>
-            )}
-          </Stack>
+              <Button
+                variant="contained"
+                size="small"
+                disabled={phase !== 'preview'}
+                onClick={() => void onExecute()}
+              >
+                确认并执行
+              </Button>
+              {phase === 'preview' && (
+                <Button size="small" onClick={() => setPhase('idle')}>
+                  取消
+                </Button>
+              )}
+            </Stack>
+          )}
         </>
       )}
     </Box>

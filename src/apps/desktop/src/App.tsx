@@ -1,20 +1,23 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
   Box,
   Button,
-  Chip,
-  Divider,
+  ButtonGroup,
   IconButton,
   LinearProgress,
   List,
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
+  Snackbar,
   Stack,
   Tooltip,
   Typography,
 } from '@mui/material';
+import ArrowDropDownOutlined from '@mui/icons-material/ArrowDropDownOutlined';
 import BackupOutlined from '@mui/icons-material/BackupOutlined';
 import BrightnessAutoOutlined from '@mui/icons-material/BrightnessAutoOutlined';
 import CloudDownloadOutlined from '@mui/icons-material/CloudDownloadOutlined';
@@ -23,6 +26,8 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import DarkModeOutlined from '@mui/icons-material/DarkModeOutlined';
 import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
 import DifferenceOutlined from '@mui/icons-material/DifferenceOutlined';
+import ExpandLessOutlined from '@mui/icons-material/ExpandLessOutlined';
+import ExpandMoreOutlined from '@mui/icons-material/ExpandMoreOutlined';
 import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
 import HubOutlined from '@mui/icons-material/HubOutlined';
 import InsightsOutlined from '@mui/icons-material/InsightsOutlined';
@@ -34,19 +39,18 @@ import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
 import SyncOutlined from '@mui/icons-material/SyncOutlined';
 import TerminalOutlined from '@mui/icons-material/TerminalOutlined';
 import WebhookOutlined from '@mui/icons-material/WebhookOutlined';
-import { open } from '@tauri-apps/plugin-dialog';
 import {
   countReadOnlyResources,
-  REGISTERED_ADAPTERS,
-  parseSkillFile,
   type ReadOnlyResourceKind,
   type SkillRecord,
   type TranslationEntry,
 } from '@manage-skills/core';
 import { useDataStore, useUiStore, VIEW_LABELS, type ViewKey } from './store';
-import { allowRoot, appPaths, listWslDistros, readTextFile, type WslDistro } from './api/fs';
+import { appPaths, readTextFile } from './api/fs';
 import { scanSkills, type ScanProgress } from './api/scan';
-import { scanAndSaveIndex, addDesktopScanRoot, scanReadOnlyResourcesSafely } from './api/adapter';
+import { scanAndSaveIndex, scanReadOnlyResourcesSafely } from './api/adapter';
+import { PageHeader } from './components/PageHeader';
+import { formatFullDateTime, formatShortDateTime } from './lib/format';
 import { SkillList } from './features/catalog/SkillList';
 import { ReadOnlyView } from './features/catalog/ReadOnlyView';
 import { SkillCompareView } from './features/compare/SkillCompareView';
@@ -68,8 +72,7 @@ import { BackupView } from './features/backup/BackupView';
 import { HubDiffView } from './features/hub-diff/HubDiffView';
 import { useAppTheme } from './theme/ThemeProvider';
 import type { ThemePreference } from './theme/mode';
-
-const SAMPLE = '---\nname: demo\ndescription: 解析样例\n---\n\n正文内容';
+import appIcon from './assets/app-icon.svg';
 
 const NAV_GROUPS: Array<{ title: string; views: Array<{ key: ViewKey; icon: ReactNode }> }> = [
   {
@@ -118,7 +121,6 @@ function isReadOnlyView(view: ViewKey): view is ReadOnlyResourceKind {
 }
 
 export default function App() {
-  const parsed = useMemo(() => parseSkillFile(SAMPLE), []);
   const { preference, resolved, setPreference } = useAppTheme();
   const view = useUiStore((state) => state.view);
   const setView = useUiStore((state) => state.setView);
@@ -132,10 +134,11 @@ export default function App() {
 
   const [loading, setLoading] = useState(true);
   const [generatedAt, setGeneratedAt] = useState('');
-  const [wsl, setWsl] = useState<WslDistro[]>([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [scan, setScan] = useState<ScanProgress | null>(null);
+  const [refreshMenu, setRefreshMenu] = useState<HTMLElement | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   const refreshResources = async (): Promise<void> => {
     try {
@@ -173,7 +176,6 @@ export default function App() {
       setSkills(next);
       setTranslations(translations);
       setGeneratedAt(generated);
-      setWsl(await listWslDistros());
       await refreshResources();
       try {
         await loadSharedPrefs();
@@ -200,6 +202,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    document.title = `${VIEW_LABELS[view]} · manage-skills`;
+  }, [view]);
+
+  useEffect(() => {
     // 启动时检查到期源，并在运行期间每小时复查；后台执行不阻塞浏览
     const run = (): void => {
       void pullDueSources(false)
@@ -218,6 +224,8 @@ export default function App() {
 
   const onScan = async (): Promise<void> => {
     setScan({ scanned: 0, found: 0, done: false });
+    setMessage('');
+    setError('');
     try {
       const found = await scanSkills((progress) => setScan(progress));
       const result = await scanAndSaveIndex();
@@ -228,19 +236,6 @@ export default function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setScan((current) => (current ? { ...current, done: true } : null));
-    }
-  };
-
-  const onAddRoot = async (): Promise<void> => {
-    const selected = await open({ directory: true, multiple: false });
-    if (typeof selected === 'string') {
-      try {
-        await addDesktopScanRoot(selected);
-        await allowRoot(selected);
-        setMessage(`已授权扫描根：${selected}（可在「设置」中管理）`);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
     }
   };
 
@@ -265,6 +260,19 @@ export default function App() {
       <LightModeOutlined fontSize="small" />
     );
 
+  const notice = error
+    ? { text: error, severity: 'error' as const }
+    : message
+      ? { text: message, severity: 'success' as const }
+      : null;
+
+  const closeNotice = (): void => {
+    setError('');
+    setMessage('');
+  };
+
+  const scanning = Boolean(scan && !scan.done);
+
   return (
     <Box sx={{ display: 'flex', height: '100vh' }}>
       <Box
@@ -278,7 +286,15 @@ export default function App() {
           borderColor: 'divider',
         }}
       >
-        <Typography sx={{ px: 2, py: 1.5, fontWeight: 600 }}>manage-skills</Typography>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, py: 1.5 }}>
+          <Box component="img" src={appIcon} alt="" sx={{ width: 26, height: 26, flex: 'none' }} />
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 700, lineHeight: 1.2 }}>manage-skills</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }}>
+              技能与资源盘点
+            </Typography>
+          </Box>
+        </Stack>
 
         <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 1 }}>
           <List dense disablePadding sx={{ mb: 1 }}>
@@ -294,31 +310,87 @@ export default function App() {
             </ListItemButton>
           </List>
 
-          {NAV_GROUPS.map((group) => (
-            <Box key={group.title} sx={{ mb: 1 }}>
-              <Typography sx={{ px: 1, pt: 1, pb: 0.5, fontSize: 11, color: 'text.secondary' }}>
-                {group.title}
-              </Typography>
-              <List dense disablePadding>
-                {group.views.map((item) => (
-                  <ListItemButton
-                    key={item.key}
-                    selected={view === item.key}
-                    onClick={() => setView(item.key)}
-                    sx={{ borderRadius: 1 }}
-                  >
-                    <ListItemIcon sx={{ minWidth: 32 }}>{item.icon}</ListItemIcon>
-                    <ListItemText primary={VIEW_LABELS[item.key]} />
-                    {counts[item.key] !== undefined && (
-                      <Typography variant="caption" color="text.secondary">
-                        {counts[item.key]}
-                      </Typography>
-                    )}
-                  </ListItemButton>
-                ))}
-              </List>
-            </Box>
-          ))}
+          {NAV_GROUPS.map((group) => {
+            const collapsed = Boolean(collapsedGroups[group.title]);
+            return (
+              <Box key={group.title} sx={{ mb: 1 }}>
+                <Stack
+                  component="button"
+                  type="button"
+                  direction="row"
+                  alignItems="center"
+                  onClick={() =>
+                    setCollapsedGroups((current) => ({
+                      ...current,
+                      [group.title]: !collapsed,
+                    }))
+                  }
+                  sx={{
+                    width: '100%',
+                    border: 0,
+                    background: 'none',
+                    cursor: 'pointer',
+                    px: 1,
+                    pt: 1,
+                    pb: 0.5,
+                    color: 'text.secondary',
+                    font: 'inherit',
+                  }}
+                >
+                  <Typography component="span" sx={{ flex: 1, fontSize: 11, textAlign: 'left' }}>
+                    {group.title}
+                  </Typography>
+                  {collapsed ? (
+                    <ExpandMoreOutlined sx={{ fontSize: 16 }} />
+                  ) : (
+                    <ExpandLessOutlined sx={{ fontSize: 16 }} />
+                  )}
+                </Stack>
+                {!collapsed && (
+                  <List dense disablePadding>
+                    {group.views.map((item) => {
+                      const count = counts[item.key];
+                      const tone = item.key === 'audit' && (count ?? 0) > 0 ? 'error' : 'default';
+                      return (
+                        <ListItemButton
+                          key={item.key}
+                          selected={view === item.key}
+                          onClick={() => setView(item.key)}
+                          sx={{
+                            borderRadius: 1,
+                            '&.Mui-selected .MuiListItemIcon-root': { color: 'primary.main' },
+                          }}
+                        >
+                          <ListItemIcon sx={{ minWidth: 32 }}>{item.icon}</ListItemIcon>
+                          <ListItemText primary={VIEW_LABELS[item.key]} />
+                          {count !== undefined && (
+                            <Box
+                              sx={{
+                                minWidth: 20,
+                                height: 20,
+                                px: 0.75,
+                                borderRadius: 10,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: 11,
+                                fontWeight: 600,
+                                bgcolor: tone === 'error' ? 'error.main' : 'action.selected',
+                                color: tone === 'error' ? 'error.contrastText' : 'text.secondary',
+                                opacity: count === 0 ? 0.55 : 1,
+                              }}
+                            >
+                              {count}
+                            </Box>
+                          )}
+                        </ListItemButton>
+                      );
+                    })}
+                  </List>
+                )}
+              </Box>
+            );
+          })}
         </Box>
 
         <Box
@@ -352,12 +424,54 @@ export default function App() {
       </Box>
 
       <Box sx={{ flex: 1, p: 3, overflow: 'auto' }}>
-        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-          <Typography variant="h6">{VIEW_LABELS[view]}</Typography>
-          <Typography variant="caption" color="text.secondary">
-            {generatedAt ? `索引生成于 ${generatedAt}` : '尚未生成索引'}
-          </Typography>
-        </Stack>
+        <PageHeader
+          title={VIEW_LABELS[view]}
+          subtitle={generatedAt ? `索引生成于 ${formatShortDateTime(generatedAt)}` : '尚未生成索引'}
+          subtitleTitle={generatedAt ? formatFullDateTime(generatedAt) : undefined}
+          actions={
+            <>
+              {view === 'overview' && (
+                <Button size="small" variant="outlined" onClick={() => setView('audit')}>
+                  查看审计
+                </Button>
+              )}
+              <ButtonGroup size="small" variant="outlined">
+                <Button
+                  variant="contained"
+                  disableElevation
+                  onClick={() => void onScan()}
+                  disabled={scanning}
+                >
+                  扫描刷新
+                </Button>
+                <Button
+                  aria-label="更多刷新方式"
+                  aria-haspopup="menu"
+                  onClick={(event) => setRefreshMenu(event.currentTarget)}
+                  sx={{ minWidth: 0, px: 0.5 }}
+                >
+                  <ArrowDropDownOutlined fontSize="small" />
+                </Button>
+              </ButtonGroup>
+              <Menu
+                anchorEl={refreshMenu}
+                open={Boolean(refreshMenu)}
+                onClose={() => setRefreshMenu(null)}
+              >
+                <MenuItem
+                  disabled={loading}
+                  onClick={() => {
+                    setRefreshMenu(null);
+                    setMessage('');
+                    void load();
+                  }}
+                >
+                  重新读取索引（不重扫磁盘）
+                </MenuItem>
+              </Menu>
+            </>
+          }
+        />
 
         {loading && <LinearProgress sx={{ my: 2 }} />}
         {scan && !scan.done && (
@@ -368,30 +482,11 @@ export default function App() {
             </Typography>
           </Box>
         )}
-        {error && <Alert severity="error" sx={{ my: 2 }}>{error}</Alert>}
-        {message && <Alert severity="success" sx={{ my: 2 }}>{message}</Alert>}
-
-        <Stack direction="row" spacing={1} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
-          {REGISTERED_ADAPTERS.map((id) => (
-            <Chip key={id} label={id} size="small" variant="outlined" />
-          ))}
-          {wsl.length > 0 && (
-            <Chip
-              size="small"
-              variant="outlined"
-              label={`WSL: ${wsl.map((item) => `${item.name}${item.reachable ? '' : '(不可达)'}`).join(' ')}`}
-            />
-          )}
-          <Chip size="small" variant="outlined" label={`样例解析 ${parsed.status}`} />
-        </Stack>
-        <Divider sx={{ mb: 2 }} />
 
         {view === 'overview' ? (
           <OverviewView
-            generatedAt={generatedAt}
             queueCount={counts.sync ?? 0}
             loading={loading}
-            scanning={Boolean(scan && !scan.done)}
             onScan={() => void onScan()}
           />
         ) : view === 'skills' ? (
@@ -418,22 +513,16 @@ export default function App() {
           <ReadOnlyView kind={view} title={VIEW_LABELS[view]} />
         ) : null}
 
-        <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-          <Button variant="outlined" size="small" onClick={() => void load()} disabled={loading}>
-            重新读取索引
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={() => void onScan()}
-            disabled={Boolean(scan && !scan.done)}
-          >
-            扫描刷新
-          </Button>
-          <Button variant="outlined" size="small" onClick={() => void onAddRoot()}>
-            添加扫描根…
-          </Button>
-        </Stack>
+        <Snackbar
+          open={Boolean(notice)}
+          autoHideDuration={5000}
+          onClose={closeNotice}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        >
+          <Alert severity={notice?.severity ?? 'info'} variant="filled" onClose={closeNotice}>
+            {notice?.text}
+          </Alert>
+        </Snackbar>
       </Box>
     </Box>
   );

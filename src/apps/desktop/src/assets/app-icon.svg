@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="120" y1="0" x2="940" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#141B44"/>
+      <stop offset="0.45" stop-color="#0D1130"/>
+      <stop offset="1" stop-color="#05060F"/>
+    </linearGradient>
+    <radialGradient id="nebula" cx="0" cy="0" r="1" gradientTransform="translate(560 300) scale(520)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5A3FBF" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#5A3FBF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nebula2" cx="0" cy="0" r="1" gradientTransform="translate(220 820) scale(420)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2E6BD6" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#2E6BD6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(512 512) scale(400)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7C4DFF" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#7C4DFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="badge" cx="0.32" cy="0.24" r="0.95" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#BCA6FF"/>
+      <stop offset="0.42" stop-color="#8054FF"/>
+      <stop offset="0.78" stop-color="#5B21B6"/>
+      <stop offset="1" stop-color="#4A1A9E"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="190" y1="330" x2="834" y2="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="512" y1="400" x2="512" y2="624" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E9E2FF"/>
+    </linearGradient>
+    <filter id="blurL" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="30"/>
+    </filter>
+    <filter id="blurM" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="badgeClip">
+      <rect x="352" y="352" width="320" height="320" rx="96"/>
+    </clipPath>
+  </defs>
+
+  <!-- 星空背景 -->
+  <rect width="1024" height="1024" rx="232" fill="url(#sky)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#nebula)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#nebula2)"/>
+
+  <!-- 星点 -->
+  <g fill="#FFFFFF">
+    <circle cx="150" cy="120" r="3" opacity="0.85"/>
+    <circle cx="232" cy="262" r="2" opacity="0.5"/>
+    <circle cx="880" cy="140" r="2.6" opacity="0.7"/>
+    <circle cx="762" cy="92" r="1.8" opacity="0.45"/>
+    <circle cx="930" cy="342" r="2" opacity="0.55"/>
+    <circle cx="118" cy="472" r="2.2" opacity="0.5"/>
+    <circle cx="92" cy="652" r="2.6" opacity="0.6"/>
+    <circle cx="202" cy="820" r="2" opacity="0.4"/>
+    <circle cx="322" cy="152" r="1.6" opacity="0.4"/>
+    <circle cx="420" cy="88" r="2.4" opacity="0.6"/>
+    <circle cx="602" cy="120" r="1.8" opacity="0.45"/>
+    <circle cx="702" cy="222" r="1.5" opacity="0.35"/>
+    <circle cx="852" cy="522" r="1.8" opacity="0.4"/>
+    <circle cx="902" cy="702" r="2.4" opacity="0.6"/>
+    <circle cx="800" cy="862" r="1.8" opacity="0.4"/>
+    <circle cx="602" cy="902" r="2" opacity="0.5"/>
+    <circle cx="432" cy="882" r="1.6" opacity="0.35"/>
+    <circle cx="300" cy="932" r="2.2" opacity="0.5"/>
+    <circle cx="148" cy="930" r="1.5" opacity="0.3"/>
+    <circle cx="82" cy="302" r="1.4" opacity="0.3"/>
+    <circle cx="958" cy="482" r="1.5" opacity="0.3"/>
+    <circle cx="858" cy="242" r="1.2" opacity="0.3"/>
+    <circle cx="268" cy="562" r="1.8" opacity="0.35"/>
+    <circle cx="760" cy="762" r="1.5" opacity="0.3"/>
+  </g>
+  <!-- 亮星 -->
+  <g fill="#FFFFFF">
+    <path d="M170 168 C 173 177 176 180 185 183 C 176 186 173 189 170 198 C 167 189 164 186 155 183 C 164 180 167 177 170 168 Z" opacity="0.7"/>
+    <path d="M878 296 C 880 303 882 305 889 307 C 882 309 880 311 878 318 C 876 311 874 309 867 307 C 874 305 876 303 878 296 Z" opacity="0.55"/>
+    <path d="M822 812 C 825 822 828 825 838 828 C 828 831 825 834 822 844 C 819 834 816 831 806 828 C 816 825 819 822 822 812 Z" opacity="0.6"/>
+  </g>
+
+  <!-- 光晕 -->
+  <rect width="1024" height="1024" rx="232" fill="url(#glow)"/>
+
+  <!-- 轨道 -->
+  <ellipse cx="512" cy="512" rx="338" ry="186" fill="none" stroke="url(#ring)" stroke-width="8"
+           transform="rotate(-18 512 512)"/>
+
+  <!-- 卫星 -->
+  <circle cx="568" cy="318" r="18" fill="#05030F" opacity="0.45" filter="url(#blurM)"/>
+  <circle cx="568" cy="310" r="17" fill="#FFFFFF" opacity="0.9"/>
+  <circle cx="216" cy="667" r="24" fill="#05030F" opacity="0.5" filter="url(#blurM)"/>
+  <circle cx="216" cy="659" r="22" fill="#FFFFFF" opacity="0.9"/>
+  <circle cx="723" cy="621" r="30" fill="#05030F" opacity="0.5" filter="url(#blurM)"/>
+  <circle cx="723" cy="613" r="28" fill="#FF7AD9"/>
+
+  <!-- 中心徽章投影 -->
+  <rect x="360" y="376" width="304" height="304" rx="92" fill="#080A1F" opacity="0.8" filter="url(#blurL)"/>
+  <!-- 中心徽章 -->
+  <rect x="352" y="352" width="320" height="320" rx="96" fill="url(#badge)"/>
+  <g clip-path="url(#badgeClip)">
+    <ellipse cx="460" cy="392" rx="250" ry="130" fill="#FFFFFF" opacity="0.18" filter="url(#blurL)"/>
+    <ellipse cx="512" cy="712" rx="210" ry="90" fill="#2A0F6B" opacity="0.45" filter="url(#blurL)"/>
+  </g>
+  <rect x="355" y="355" width="314" height="314" rx="93" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="3"/>
+
+  <!-- 火花投影 -->
+  <path d="M512 406 C 522 476 554 508 624 518 C 554 528 522 560 512 630
+           C 502 560 470 528 400 518 C 470 508 502 476 512 406 Z"
+        fill="#2A0F6B" opacity="0.36" filter="url(#blurM)" transform="translate(0 6)"/>
+  <!-- 火花 -->
+  <path d="M512 400 C 522 470 554 502 624 512 C 554 522 522 554 512 624
+           C 502 554 470 522 400 512 C 470 502 502 470 512 400 Z"
+        fill="url(#spark)"/>
+</svg>
