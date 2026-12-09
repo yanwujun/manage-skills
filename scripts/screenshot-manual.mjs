@@ -152,6 +152,14 @@ async function main() {
     await page.getByText(/向量信号/).first().waitFor({ timeout: 180000 });
     await shot(page, '06-similar');
 
+    await nav(page, '主题分布');
+    await page
+      .getByText(/已读取 \d+ 个文件/)
+      .first()
+      .waitFor({ timeout: 120000 })
+      .catch(() => undefined);
+    await shot(page, '16-insights');
+
     await nav(page, '差异报告');
     await shot(page, '07-hubdiff');
 

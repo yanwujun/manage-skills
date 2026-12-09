@@ -25,6 +25,7 @@ import { TagPanel } from '../catalog/TagPanel';
 import { recordName } from '../sync/queue';
 import { filterGroupsByTags, runSimilarityInWorker } from './similarity-client';
 import { computeDesktopVectors, type DesktopVectors } from './embedding';
+import { SimilarCompareDialog } from './SimilarCompareDialog';
 
 function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
@@ -51,6 +52,11 @@ export function SimilarView() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [detailRecord, setDetailRecord] = useState<SkillRecord | null>(null);
+  const [compareTarget, setCompareTarget] = useState<{
+    group: SimilarityGroup;
+    a: string;
+    b: string;
+  } | null>(null);
 
   const recordsByPath = useMemo(
     () => new Map(skills.map((record) => [record.path, record])),
@@ -124,6 +130,9 @@ export function SimilarView() {
     () => filterGroupsByTags(groups, recordsByPath, selectedTags),
     [groups, recordsByPath, selectedTags],
   );
+
+  const compareLeft = compareTarget ? (recordsByPath.get(compareTarget.a) ?? null) : null;
+  const compareRight = compareTarget ? (recordsByPath.get(compareTarget.b) ?? null) : null;
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -343,13 +352,24 @@ export function SimilarView() {
                             <Chip size="small" color="success" variant="outlined" label="语义+词法" sx={{ ml: 1 }} />
                           )}
                         </Typography>
-                        <Button
-                          size="small"
-                          color="inherit"
-                          onClick={() => ignorePair(pair.a, pair.b)}
-                        >
-                          标记不是重复
-                        </Button>
+                        <Stack direction="row" spacing={0.5}>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            onClick={() =>
+                              setCompareTarget({ group, a: pair.a, b: pair.b })
+                            }
+                          >
+                            并排对比
+                          </Button>
+                          <Button
+                            size="small"
+                            color="inherit"
+                            onClick={() => ignorePair(pair.a, pair.b)}
+                          >
+                            标记不是重复
+                          </Button>
+                        </Stack>
                       </Stack>
                     );
                   })}
@@ -436,6 +456,24 @@ export function SimilarView() {
           </>
         )}
       </Dialog>
+    {compareTarget && (
+        <SimilarCompareDialog
+          left={compareLeft}
+          right={compareRight}
+          leftQueued={
+            compareLeft !== null && selections[recordName(compareLeft)] === compareLeft.path
+          }
+          rightQueued={
+            compareRight !== null && selections[recordName(compareRight)] === compareRight.path
+          }
+          onClose={() => setCompareTarget(null)}
+          onKeep={(record) => handleQueueKeep(compareTarget.group, record)}
+          onIgnore={(a, b) => {
+            ignorePair(a, b);
+            setCompareTarget(null);
+          }}
+        />
+      )}
     </Box>
   );
 }

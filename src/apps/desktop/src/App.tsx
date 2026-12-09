@@ -25,6 +25,7 @@ import DashboardOutlined from '@mui/icons-material/DashboardOutlined';
 import DifferenceOutlined from '@mui/icons-material/DifferenceOutlined';
 import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined';
 import HubOutlined from '@mui/icons-material/HubOutlined';
+import InsightsOutlined from '@mui/icons-material/InsightsOutlined';
 import Inventory2Outlined from '@mui/icons-material/Inventory2Outlined';
 import LightModeOutlined from '@mui/icons-material/LightModeOutlined';
 import PsychologyOutlined from '@mui/icons-material/PsychologyOutlined';
@@ -50,6 +51,7 @@ import { SkillList } from './features/catalog/SkillList';
 import { ReadOnlyView } from './features/catalog/ReadOnlyView';
 import { SkillCompareView } from './features/compare/SkillCompareView';
 import { SimilarView } from './features/similar/SimilarView';
+import { InsightsView } from './features/insights/InsightsView';
 import { SyncView } from './features/sync/SyncView';
 import { buildSyncQueue } from './features/sync/queue';
 import { SettingsView } from './features/settings/SettingsView';
@@ -87,6 +89,7 @@ const NAV_GROUPS: Array<{ title: string; views: Array<{ key: ViewKey; icon: Reac
       { key: 'audit', icon: <FactCheckOutlined fontSize="small" /> },
       { key: 'conflicts', icon: <CompareArrowsOutlined fontSize="small" /> },
       { key: 'similar', icon: <ContentCopyOutlined fontSize="small" /> },
+      { key: 'insights', icon: <InsightsOutlined fontSize="small" /> },
       { key: 'diff', icon: <DifferenceOutlined fontSize="small" /> },
       { key: 'sources', icon: <CloudDownloadOutlined fontSize="small" /> },
       { key: 'sync', icon: <SyncOutlined fontSize="small" /> },
@@ -398,6 +401,8 @@ export default function App() {
           <SkillCompareView />
         ) : view === 'similar' ? (
           <SimilarView />
+        ) : view === 'insights' ? (
+          <InsightsView />
         ) : view === 'diff' ? (
           <HubDiffView />
         ) : view === 'sources' ? (

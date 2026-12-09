@@ -20,6 +20,7 @@ export type ViewKey =
   | 'audit'
   | 'conflicts'
   | 'similar'
+  | 'insights'
   | 'diff'
   | 'sources'
   | 'sync'
@@ -230,6 +231,7 @@ export const VIEW_LABELS: Record<ViewKey, string> = {
   audit: '审计',
   conflicts: '技能对比',
   similar: '相似组',
+  insights: '主题分布',
   diff: '差异报告',
   sources: '来源审阅',
   sync: '同步队列',
