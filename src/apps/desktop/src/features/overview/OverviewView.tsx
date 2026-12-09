@@ -74,8 +74,10 @@ export function OverviewView({ generatedAt, queueCount, loading, scanning, onSca
   const skills = useDataStore((state) => state.skills);
   const resources = useDataStore((state) => state.readOnlyResources);
   const setView = useUiStore((state) => state.setView);
+  const setSearch = useUiStore((state) => state.setSearch);
   const setFilters = useUiStore((state) => state.setFilters);
   const setAuditFocus = useUiStore((state) => state.setAuditFocus);
+  const setCompareTab = useUiStore((state) => state.setCompareTab);
 
   const counts = useMemo(
     () => buildOverviewCounts(skills, resources, queueCount),
@@ -89,6 +91,7 @@ export function OverviewView({ generatedAt, queueCount, loading, scanning, onSca
     paths: string[],
     state: '' | 'invalid' | 'stale' = '',
   ): void => {
+    setSearch('');
     setFilters({ source: '', state, tags: [] });
     setAuditFocus({ kind: label, label, paths });
     setView('skills');
@@ -126,7 +129,10 @@ export function OverviewView({ generatedAt, queueCount, loading, scanning, onSca
           value={counts.conflicts}
           hint={counts.conflicts > 0 ? '点击逐条选边' : '未发现冲突'}
           icon={<CompareArrowsOutlined fontSize="small" />}
-          onClick={() => openView('conflicts')}
+          onClick={() => {
+            setCompareTab('conflicts');
+            openView('conflicts');
+          }}
           tone={counts.conflicts > 0 ? 'warning' : 'default'}
         />
         <StatCard

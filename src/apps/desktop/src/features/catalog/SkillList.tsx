@@ -151,7 +151,11 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
         <Alert
           severity="info"
           sx={{ mb: 1.5 }}
-          onClose={() => setAuditFocus(null)}
+          onClose={() => {
+            // 清除聚焦：同时撤销跳转时写入的状态筛选，恢复显示全部技能。
+            setAuditFocus(null);
+            setFilters({ state: '' });
+          }}
         >
           正在查看审计结果：{auditFocus.label} · {auditFocus.paths.length} 项
         </Alert>
@@ -186,7 +190,11 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
           size="small"
           displayEmpty
           value={filters.state}
-          onChange={(event) => setFilters({ state: event.target.value as typeof filters.state })}
+          onChange={(event) => {
+            // 手动改状态即退出审计聚焦，避免与聚焦路径叠加出空列表。
+            if (auditFocus) setAuditFocus(null);
+            setFilters({ state: event.target.value as typeof filters.state });
+          }}
         >
           <MenuItem value="">全部状态</MenuItem>
           <MenuItem value="ok">正常</MenuItem>

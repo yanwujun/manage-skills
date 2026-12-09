@@ -31,6 +31,7 @@ const ICONS: Record<FindingKind, ReactElement> = {
 export function AuditView() {
   const skills = useDataStore((state) => state.skills);
   const setView = useUiStore((state) => state.setView);
+  const setSearch = useUiStore((state) => state.setSearch);
   const setFilters = useUiStore((state) => state.setFilters);
   const setAuditFocus = useUiStore((state) => state.setAuditFocus);
 
@@ -60,6 +61,7 @@ export function AuditView() {
 
   const openGroup = (group: AuditGroup): void => {
     // 状态可映射的类别同步状态筛选，避免列表已聚焦但筛选器仍显示「全部状态」。
+    setSearch('');
     setFilters({ source: '', state: group.kind === 'invalid' ? 'invalid' : '', tags: [] });
     setAuditFocus({ kind: group.kind, label: group.label, paths: group.paths });
     setView('skills');
