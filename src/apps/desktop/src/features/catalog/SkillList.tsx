@@ -11,7 +11,13 @@ import {
   Typography,
 } from '@mui/material';
 import SearchOffOutlined from '@mui/icons-material/SearchOffOutlined';
-import { effectiveTags, translationFor, type SkillRecord, type TranslationEntry } from '@manage-skills/core';
+import {
+  REGISTERED_ADAPTERS,
+  effectiveTags,
+  translationFor,
+  type SkillRecord,
+  type TranslationEntry,
+} from '@manage-skills/core';
 import { useDataStore, useUiStore } from '../../store';
 import { promoteSkillToHub } from '../sources/service';
 import { SkillCard } from './SkillCard';
@@ -19,6 +25,13 @@ import { SkillDetailDrawer } from './SkillDetailDrawer';
 import { TagPanel } from './TagPanel';
 import { ListPagination } from './ListPagination';
 import { clampPage, paginateSkills } from './pagination';
+
+const AGENT_LABELS: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  cursor: 'Cursor',
+  codex: 'Codex',
+  hermes: 'Hermes',
+};
 
 /** 列表筛选：关键词、来源（Agent 或 repo:<sourceId>）、状态与标签。 */
 export function filterSkills(
@@ -102,6 +115,16 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [skills]);
 
+  // 来源选项随索引变化：选中的仓库源若已不存在，回落到「全部来源」，不留悬空筛选。
+  useEffect(() => {
+    const valid = new Set<string>([
+      '',
+      ...REGISTERED_ADAPTERS,
+      ...repoOptions.map(([id]) => `repo:${id}`),
+    ]);
+    if (!valid.has(filters.source)) setFilters({ source: '' });
+  }, [filters.source, repoOptions, setFilters]);
+
   const focused = useMemo(() => {
     if (!auditFocus) return skills;
     const paths = new Set(auditFocus.paths);
@@ -176,10 +199,11 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
           onChange={(event) => setFilters({ source: event.target.value })}
         >
           <MenuItem value="">全部来源</MenuItem>
-          <MenuItem value="claude-code">Claude Code</MenuItem>
-          <MenuItem value="cursor">Cursor</MenuItem>
-          <MenuItem value="codex">Codex</MenuItem>
-          <MenuItem value="hermes">Hermes</MenuItem>
+          {REGISTERED_ADAPTERS.map((id) => (
+            <MenuItem key={id} value={id}>
+              {AGENT_LABELS[id] ?? id}
+            </MenuItem>
+          ))}
           {repoOptions.map(([id, label]) => (
             <MenuItem key={id} value={`repo:${id}`}>
               {label}
