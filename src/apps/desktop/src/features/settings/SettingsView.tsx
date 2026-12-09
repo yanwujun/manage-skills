@@ -13,6 +13,7 @@ import {
   Typography,
 } from '@mui/material';
 import { appPaths, listAllowedRoots, removeRoot, type AppPaths } from '../../api/fs';
+import { removeDesktopScanRoot } from '../../api/adapter';
 import { useUiStore } from '../../store';
 import { SourceSettings } from '../sources/SourceSettings';
 import { AUDIT_KIND_META } from '../audit/audit-groups';
@@ -87,6 +88,7 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
   const onRemoveRoot = async (path: string): Promise<void> => {
     setError('');
     try {
+      await removeDesktopScanRoot(path);
       await removeRoot(path);
       await reloadRoots();
     } catch (err) {

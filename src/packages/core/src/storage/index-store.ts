@@ -169,7 +169,21 @@ export function mergeScan(
   const currentPaths = new Set(records.map((record) => record.path));
   const merged: SkillRecord[] = records.map((record) => {
     const old = previousByPath.get(record.path);
-    return old ? { ...old, ...record, stale: false } : record;
+    if (!old) return record;
+    const next: SkillRecord = { ...old, ...record, stale: false };
+    // 扫描态字段以本次结果为准：新记录未携带时清除，避免旧的错误/链接/生成物标记残留。
+    const transient = [
+      'error',
+      'errorKind',
+      'link',
+      'linkTarget',
+      'linkBroken',
+      'generated',
+    ] as const;
+    for (const key of transient) {
+      if (!(key in record)) delete next[key];
+    }
+    return next;
   });
 
   for (const old of previous?.skills ?? []) {

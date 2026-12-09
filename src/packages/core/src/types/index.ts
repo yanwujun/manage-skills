@@ -186,10 +186,14 @@ export interface SkillRecord {
   };
   /** 源文件已不存在（增量刷新时标记） */
   stale?: boolean;
-  /** 落地方式为符号链接 */
+  /** 落地方式为符号链接（含经链接目录到达的技能） */
   link?: 'symlink';
+  /** 符号链接解析后的真实路径 */
+  linkTarget?: string;
   /** 符号链接指向的目标不存在 */
   linkBroken?: boolean;
+  /** 生成物标记：Magpie 路由索引等工具生成的文件，不参与审计与相似度 */
+  generated?: 'magpie-router';
   /** 技能来源：本机 Agent 或只读源仓库 */
   origin?: 'local' | 'source';
   /** 来源仓库的 source-id（origin 为 source 时存在） */

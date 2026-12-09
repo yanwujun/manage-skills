@@ -377,3 +377,27 @@ describe('审计只读守护', () => {
     expect(memory.files.get('/home/dev/.claude/skills/foo/SKILL.md')).toBe(content);
   });
 });
+
+describe('生成物排除', () => {
+  it('generated 记录不进入任何审计分类与计数', async () => {
+    const records = [
+      record({ path: '/home/dev/.claude/skills/foo/SKILL.md' }),
+      record({
+        path: '/home/dev/.claude/skills/magpie-skills/SKILL.md',
+        relativePath: 'magpie-skills/SKILL.md',
+        hash: 'router',
+        status: 'invalid',
+        generated: 'magpie-router',
+      }),
+    ];
+
+    const report = await buildAuditReport(records, {
+      readText: async (path) => (path.includes('magpie-skills') ? 'router line' : 'normal line'),
+    });
+
+    expect(report.total).toBe(0);
+    expect(report.findings).toEqual([]);
+    expect(report.counts.invalid).toBe(0);
+    expect(report.counts.drift).toBe(0);
+  });
+});

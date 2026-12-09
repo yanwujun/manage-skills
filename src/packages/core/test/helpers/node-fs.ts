@@ -28,11 +28,24 @@ export function createNodeFs(): FileSystem {
     },
     async readDir(path) {
       const entries = await fsp.readdir(path, { withFileTypes: true });
-      return entries.map((entry) => ({
-        name: entry.name,
-        isFile: entry.isFile(),
-        isDirectory: entry.isDirectory(),
-      }));
+      const result = [];
+      for (const entry of entries) {
+        const isSymbolicLink = entry.isSymbolicLink();
+        let isFile = entry.isFile();
+        let isDirectory = entry.isDirectory();
+        if (isSymbolicLink) {
+          try {
+            const target = await fsp.stat(`${path}/${entry.name}`);
+            isFile = target.isFile();
+            isDirectory = target.isDirectory();
+          } catch {
+            isFile = false;
+            isDirectory = false;
+          }
+        }
+        result.push({ name: entry.name, isFile, isDirectory, isSymbolicLink });
+      }
+      return result;
     },
     async writeTextFileAtomic(path, content) {
       const tmp = `${path}.tmp-${Date.now()}`;
@@ -64,6 +77,13 @@ export function createNodeFs(): FileSystem {
     },
     async readlink(path) {
       return fsp.readlink(path);
+    },
+    async realpath(path) {
+      try {
+        return await fsp.realpath(path);
+      } catch {
+        return null;
+      }
     },
   };
 }

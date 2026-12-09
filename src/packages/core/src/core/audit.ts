@@ -299,14 +299,15 @@ export async function buildAuditReport(
   records: SkillRecord[],
   options: AuditBuildOptions = {},
 ): Promise<AuditReport> {
+  const auditable = records.filter((record) => !record.generated);
   const findings = filterSuppressedFindings(
     [
-      ...(await detectDrift(records, options)),
-      ...detectDup(records),
-      ...detectInvalid(records),
-      ...detectNamePathConflict(records),
-      ...detectSimilar(records, options.similarityGroups),
-      ...detectVersionDrift(records, options.history),
+      ...(await detectDrift(auditable, options)),
+      ...detectDup(auditable),
+      ...detectInvalid(auditable),
+      ...detectNamePathConflict(auditable),
+      ...detectSimilar(auditable, options.similarityGroups),
+      ...detectVersionDrift(auditable, options.history),
     ],
     options.suppressions ?? [],
   );

@@ -305,6 +305,8 @@ export async function invokeDemo<T>(
       return readDirDemo(requirePath(args)) as T;
     case 'stat':
       return statDemo(requirePath(args)) as T;
+    case 'realpath':
+      return normalize(requirePath(args)) as T;
     case 'read_text_file':
       return (await readTextDemo(requirePath(args))) as T;
     case 'read_text_file_preview': {

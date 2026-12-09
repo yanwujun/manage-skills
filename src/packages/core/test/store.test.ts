@@ -130,4 +130,34 @@ describe('mergeScan', () => {
     const merged = mergeScan(null, [a, b]);
     expect(merged.skills.map((item) => item.path)).toEqual(['/a/SKILL.md', '/b/SKILL.md']);
   });
+
+  it('本次扫描未携带的生成物/链接/错误标记被清除', () => {
+    const previous: ManageSkillsIndex = {
+      schemaVersion: INDEX_SCHEMA_VERSION,
+      generatedAt: '',
+      skills: [
+        record({
+          path: '/a/magpie-skills/SKILL.md',
+          relativePath: 'magpie-skills/SKILL.md',
+          generated: 'magpie-router',
+          link: 'symlink',
+          linkTarget: '/hub/magpie-skills/SKILL.md',
+          error: '旧错误',
+          errorKind: 'read-failed',
+        }),
+      ],
+    };
+    const next = record({
+      path: '/a/magpie-skills/SKILL.md',
+      relativePath: 'magpie-skills/SKILL.md',
+      hash: 'new',
+    });
+    const merged = mergeScan(previous, [next]);
+
+    expect(merged.skills[0]?.generated).toBeUndefined();
+    expect(merged.skills[0]?.link).toBeUndefined();
+    expect(merged.skills[0]?.linkTarget).toBeUndefined();
+    expect(merged.skills[0]?.error).toBeUndefined();
+    expect(merged.skills[0]?.hash).toBe('new');
+  });
 });

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addScanRoot,
   getEmbeddingConfig,
   getSourcesConfig,
   getTargetRepoConfig,
   loadConfig,
+  removeScanRoot,
   updateEmbeddingConfig,
   updateSourcesConfig,
   updateTargetRepoConfig,
@@ -136,5 +138,62 @@ describe('向量配置', () => {
       baseUrl: 'a',
       enabled: true,
     });
+  });
+});
+
+describe('共享扫描根', () => {
+  it('追加扫描根并保留其它字段', async () => {
+    const memory = createMemoryFs({ [CONFIG]: JSON.stringify({ exclude: ['/x'] }) });
+    const roots = await addScanRoot(memory.fs, CONFIG, {
+      path: '/home/dev/.agents/skills',
+      agent: 'custom',
+      label: '共享技能目录',
+    });
+
+    expect(roots).toEqual([
+      { path: '/home/dev/.agents/skills', agent: 'custom', label: '共享技能目录' },
+    ]);
+    const saved = JSON.parse(memory.files.get(CONFIG) ?? '{}') as Record<string, unknown>;
+    expect(saved['exclude']).toEqual(['/x']);
+    expect(saved['scanRoots']).toEqual(roots);
+  });
+
+  it('重复添加同一路径不写入重复项', async () => {
+    const memory = createMemoryFs({
+      [CONFIG]: JSON.stringify({
+        scanRoots: [{ path: '/data/skills', agent: 'custom' }],
+      }),
+    });
+    const roots = await addScanRoot(memory.fs, CONFIG, { path: '/data/skills' });
+    expect(roots).toHaveLength(1);
+    expect(roots[0]).toEqual({ path: '/data/skills', agent: 'custom' });
+  });
+
+  it('移除扫描根并写回', async () => {
+    const memory = createMemoryFs({
+      [CONFIG]: JSON.stringify({
+        scanRoots: [{ path: '/data/a' }, { path: '/data/b' }],
+      }),
+    });
+    const roots = await removeScanRoot(memory.fs, CONFIG, '/data/a');
+    expect(roots).toEqual([{ path: '/data/b' }]);
+    const saved = JSON.parse(memory.files.get(CONFIG) ?? '{}') as Record<string, unknown>;
+    expect(saved['scanRoots']).toEqual([{ path: '/data/b' }]);
+  });
+
+  it('移除不存在的路径不改写文件', async () => {
+    const raw = JSON.stringify({ scanRoots: [{ path: '/data/a' }] });
+    const memory = createMemoryFs({ [CONFIG]: raw });
+    const roots = await removeScanRoot(memory.fs, CONFIG, '/data/missing');
+    expect(roots).toEqual([{ path: '/data/a' }]);
+    expect(memory.files.get(CONFIG)).toBe(raw);
+  });
+
+  it('配置损坏时拒绝写入', async () => {
+    const memory = createMemoryFs({ [CONFIG]: '{broken' });
+    await expect(addScanRoot(memory.fs, CONFIG, { path: '/data/a' })).rejects.toThrow(
+      /解析失败/,
+    );
+    expect(memory.files.get(CONFIG)).toBe('{broken');
   });
 });

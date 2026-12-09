@@ -2,6 +2,8 @@ export interface FsEntry {
   name: string;
   isFile: boolean;
   isDirectory: boolean;
+  /** 条目本身是否为符号链接（isFile / isDirectory 描述跟随后的目标） */
+  isSymbolicLink?: boolean;
 }
 
 export interface FileStat {
@@ -21,6 +23,8 @@ export interface FileSystemReader {
   readDir(path: string): Promise<FsEntry[]>;
   /** 不跟随符号链接的状态；不可用时调用方退回 stat */
   lstat?(path: string): Promise<FileStat | null>;
+  /** 解析符号链接后的真实路径；不可用或解析失败时返回 null */
+  realpath?(path: string): Promise<string | null>;
 }
 
 /** 可写文件系统能力：仅索引持久化等少数入口使用。 */

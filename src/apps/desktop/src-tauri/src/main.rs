@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use path_policy::{
-    is_under_manage_subdir, join, normalize_str, resolve_path, split_parent, Policy, MANAGE_DIR,
+    is_under_manage_subdir, join, merge_roots, normalize_str, remove_root as remove_root_from,
+    resolve_path, split_parent, Policy, MANAGE_DIR,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -151,6 +152,7 @@ struct FsEntry {
     name: String,
     is_file: bool,
     is_directory: bool,
+    is_symbolic_link: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -181,6 +183,8 @@ struct DesktopSettings {
 struct AppState {
     home: PathBuf,
     user_roots: Mutex<Vec<String>>,
+    /// `config.json` 中 `scanRoots` 的根（CLI 与桌面端共享），与 user_roots 取并集授权。
+    scan_roots: Mutex<Vec<String>>,
     settings_path: PathBuf,
     /// 用户在原生对话框中选择的译文 JSON 路径；仅本次会话有效。
     translation_grants: Mutex<Vec<String>>,
@@ -203,11 +207,21 @@ fn canonical_string(path: &str) -> Option<String> {
 }
 
 impl AppState {
-    /// 当前授权策略：默认 Agent 目录 + 用户扫描根，并纳入符号链接/联接解析后的真实位置。
+    /// 当前授权策略：默认 Agent 目录 + 桌面授权根 + 共享配置扫描根，并纳入符号链接/联接解析后的真实位置。
     fn policy(&self) -> Policy {
-        let roots = self.user_roots.lock().unwrap().clone();
+        let roots = merge_roots(&[
+            self.user_roots.lock().unwrap().clone(),
+            self.scan_roots.lock().unwrap().clone(),
+        ]);
         let home = self.home.to_string_lossy().to_string();
         Policy::new(&home, &roots).with_aliases(&canonical_string)
+    }
+
+    fn allowed_roots(&self) -> Vec<String> {
+        merge_roots(&[
+            self.user_roots.lock().unwrap().clone(),
+            self.scan_roots.lock().unwrap().clone(),
+        ])
     }
 }
 
@@ -359,6 +373,37 @@ fn load_user_roots(settings_path: &Path) -> Vec<String> {
     }
 }
 
+fn load_scan_roots(home: &Path) -> Vec<String> {
+    let path = home.join(MANAGE_DIR).join("config.json");
+    let Ok(raw) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(config) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Vec::new();
+    };
+    let mut roots: Vec<String> = Vec::new();
+    if let Some(items) = config.get("scanRoots").and_then(|value| value.as_array()) {
+        for item in items {
+            let Some(path) = item.get("path").and_then(|value| value.as_str()) else {
+                continue;
+            };
+            let normalized = normalize_str(path);
+            if !normalized.is_empty() && !roots.iter().any(|root| root.eq_ignore_ascii_case(&normalized))
+            {
+                roots.push(normalized);
+            }
+        }
+    }
+    roots
+}
+
+#[tauri::command]
+fn reload_scan_roots(state: State<AppState>) -> Result<(), String> {
+    let roots = load_scan_roots(&state.home);
+    *state.scan_roots.lock().unwrap() = roots;
+    Ok(())
+}
+
 #[tauri::command]
 fn app_paths(state: State<AppState>) -> serde_json::Value {
     let home = &state.home;
@@ -392,21 +437,30 @@ fn allow_root(path: String, state: State<AppState>) -> Result<(), String> {
 
 #[tauri::command]
 fn list_allowed_roots(state: State<AppState>) -> Vec<String> {
-    state.user_roots.lock().unwrap().clone()
+    state.allowed_roots()
 }
 
 /// 仅允许移除用户添加的扫描根；默认 Agent 目录不可移除。
 #[tauri::command]
 fn remove_root(path: String, state: State<AppState>) -> Result<(), String> {
     let target = normalize_str(&path);
+    let config_has = state
+        .scan_roots
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|root| root.eq_ignore_ascii_case(&target));
     update_user_roots(&state, |roots| {
-        let before = roots.len();
-        roots.retain(|item| !item.eq_ignore_ascii_case(&target));
-        if roots.len() == before {
+        let removed = remove_root_from(roots, &path);
+        if !removed && !config_has {
             return Err(format!("仅可移除用户添加的扫描根：{path}"));
         }
         Ok(())
-    })
+    })?;
+    if config_has {
+        remove_root_from(&mut state.scan_roots.lock().unwrap(), &path);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -419,14 +473,31 @@ fn read_dir(path: String, state: State<AppState>) -> Result<Vec<FsEntry>, String
             Ok(value) => value,
             Err(_) => continue,
         };
+        let is_symbolic_link = file_type.is_symlink();
+        // 链接项按目标类型上报，扫描层才能决定是否递归；失效链接两边都为 false。
+        let followed = if is_symbolic_link {
+            fs::metadata(entry.path()).ok()
+        } else {
+            None
+        };
         result.push(FsEntry {
             name: entry.file_name().to_string_lossy().to_string(),
-            is_file: file_type.is_file(),
-            is_directory: file_type.is_dir(),
+            is_file: followed.as_ref().map(|meta| meta.is_file()).unwrap_or(file_type.is_file()),
+            is_directory: followed
+                .as_ref()
+                .map(|meta| meta.is_dir())
+                .unwrap_or(file_type.is_dir()),
+            is_symbolic_link,
         });
     }
     result.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(result)
+}
+
+#[tauri::command]
+fn realpath(path: String, state: State<AppState>) -> Result<Option<String>, String> {
+    authorize_read(&state, &path)?;
+    Ok(canonical_string(&path).map(|real| normalize_str(&real)))
 }
 
 #[tauri::command]
@@ -921,9 +992,11 @@ fn main() {
     let home = home_dir();
     let settings_path = home.join(MANAGE_DIR).join("desktop-settings.json");
     let user_roots = load_user_roots(&settings_path);
+    let scan_roots = load_scan_roots(&home);
     let state = AppState {
         home,
         user_roots: Mutex::new(user_roots),
+        scan_roots: Mutex::new(scan_roots),
         settings_path,
         translation_grants: Mutex::new(Vec::new()),
         hub_grants: Mutex::new(Vec::new()),
@@ -939,7 +1012,9 @@ fn main() {
             allow_root,
             list_allowed_roots,
             remove_root,
+            reload_scan_roots,
             read_dir,
+            realpath,
             read_text_file,
             read_text_file_preview,
             stat,

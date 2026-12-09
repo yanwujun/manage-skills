@@ -46,7 +46,7 @@ import {
 import { useDataStore, useUiStore, VIEW_LABELS, type ViewKey } from './store';
 import { allowRoot, appPaths, listWslDistros, readTextFile, type WslDistro } from './api/fs';
 import { scanSkills, type ScanProgress } from './api/scan';
-import { scanAndSaveIndex, scanReadOnlyResourcesSafely } from './api/adapter';
+import { scanAndSaveIndex, addDesktopScanRoot, scanReadOnlyResourcesSafely } from './api/adapter';
 import { SkillList } from './features/catalog/SkillList';
 import { ReadOnlyView } from './features/catalog/ReadOnlyView';
 import { SkillCompareView } from './features/compare/SkillCompareView';
@@ -235,6 +235,7 @@ export default function App() {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected === 'string') {
       try {
+        await addDesktopScanRoot(selected);
         await allowRoot(selected);
         setMessage(`已授权扫描根：${selected}（可在「设置」中管理）`);
       } catch (err) {

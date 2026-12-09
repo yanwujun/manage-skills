@@ -100,6 +100,28 @@ fn file_name(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or("")
 }
 
+/// 合并多组授权根（规范化后大小写不敏感去重），用于「桌面设置 ∪ 共享配置」。
+pub fn merge_roots(lists: &[Vec<String>]) -> Vec<String> {
+    let mut merged: Vec<String> = Vec::new();
+    for list in lists {
+        for root in list {
+            let normalized = normalize_str(root);
+            if !normalized.is_empty() {
+                push_unique(&mut merged, normalized);
+            }
+        }
+    }
+    merged
+}
+
+/// 从一组根中移除目标（大小写不敏感）；返回是否真的删除了某项。
+pub fn remove_root(roots: &mut Vec<String>, target: &str) -> bool {
+    let normalized = normalize_str(target);
+    let before = roots.len();
+    roots.retain(|item| !eq_ci(item, &normalized));
+    roots.len() != before
+}
+
 /// 拆分父目录与文件名；无父目录（如盘符根）时返回 None。
 pub fn split_parent(path: &str) -> Option<(String, String)> {
     let index = path.rfind('\\')?;
@@ -436,5 +458,34 @@ mod tests {
             resolve_path("C:\\Users\\dev\\.cursor\\not\\yet\\there\\SKILL.md", &canon),
             "C:\\Users\\dev\\.cursor\\not\\yet\\there\\SKILL.md"
         );
+    }
+
+    #[test]
+    fn merge_roots_unions_and_dedupes_case_insensitively() {
+        let merged = merge_roots(&[
+            vec!["C:\\Users\\dev\\.agents\\skills".to_string()],
+            vec![
+                "c:\\users\\dev\\.AGENTS\\skills".to_string(),
+                "D:\\data\\skills".to_string(),
+            ],
+        ]);
+        assert_eq!(
+            merged,
+            vec![
+                "C:\\Users\\dev\\.agents\\skills".to_string(),
+                "D:\\data\\skills".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn remove_root_is_case_insensitive_and_reports_hit() {
+        let mut roots = vec![
+            "C:\\Users\\dev\\.agents\\skills".to_string(),
+            "D:\\data\\skills".to_string(),
+        ];
+        assert!(remove_root(&mut roots, "c:\\users\\dev\\.agents\\skills"));
+        assert_eq!(roots, vec!["D:\\data\\skills".to_string()]);
+        assert!(!remove_root(&mut roots, "C:\\Users\\dev\\.agents\\skills"));
     }
 }

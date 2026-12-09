@@ -330,7 +330,7 @@ function buildGroups(pairs: SimilarityPair[], threshold: number): SimilarityGrou
 /** 所有技能的 path + hash 摘要，用于缓存失效判断。 */
 export function sourceDigest(records: SkillRecord[]): string {
   const parts = records
-    .filter((record) => !record.stale)
+    .filter((record) => !record.stale && !record.generated)
     .map((record) => `${record.path}:${record.hash}`)
     .sort();
   return sha256Hex(utf8Encode(parts.join('\n')));
@@ -385,8 +385,9 @@ export async function computeSimilarity(
   const maxFeatures = options.maxFeatures ?? 512;
   const ignored = new Set(options.ignoredPairs ?? []);
   const vector = options.vector;
+  const participants = records.filter((record) => !record.generated);
 
-  const digest = sourceDigest(records);
+  const digest = sourceDigest(participants);
   const prefs = similarityPrefsDigest({
     ignoredPairs: ignored,
     showThreshold,
@@ -406,7 +407,7 @@ export async function computeSimilarity(
   }
 
   const prepared: Prepared[] = [];
-  for (const record of records) {
+  for (const record of participants) {
     const item = await prepare(fs, record, { descriptionWeight, maxFeatures });
     if (item) prepared.push(item);
   }
@@ -471,7 +472,7 @@ export async function computeSimilarity(
       } else if (vector.provider) {
         const embedded = await ensureVectors({
           fs,
-          records,
+          records: participants,
           provider: vector.provider,
           providerKind: vector.providerKind ?? 'local',
           storeDir: vector.storeDir,

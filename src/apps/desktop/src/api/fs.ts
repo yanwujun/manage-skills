@@ -15,6 +15,7 @@ export interface FsEntry {
   name: string;
   isFile: boolean;
   isDirectory: boolean;
+  isSymbolicLink?: boolean;
 }
 
 export interface FileStat {
@@ -47,7 +48,11 @@ export const appPaths = (): Promise<AppPaths> => invoke<AppPaths>('app_paths');
 export const allowRoot = (path: string): Promise<void> => invoke('allow_root', { path });
 export const listAllowedRoots = (): Promise<string[]> => invoke<string[]>('list_allowed_roots');
 export const removeRoot = (path: string): Promise<void> => invoke('remove_root', { path });
+/** 重新读取 config.json 的 scanRoots，使共享扫描根立即参与读授权。 */
+export const reloadScanRoots = (): Promise<void> => invoke('reload_scan_roots');
 export const readDir = (path: string): Promise<FsEntry[]> => invoke('read_dir', { path });
+/** 解析链接后的真实路径；目标不存在时返回 null。 */
+export const realpath = (path: string): Promise<string | null> => invoke('realpath', { path });
 export const readTextFile = (path: string): Promise<string> =>
   invoke<string>('read_text_file', { path });
 

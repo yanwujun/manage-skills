@@ -8,6 +8,10 @@ export interface MemoryFs {
   links: Map<string, string>;
 }
 
+function isUnderOrEqual(path: string, base: string): boolean {
+  return path === base || path.startsWith(`${base}/`) || path.startsWith(`${base}\\`);
+}
+
 /** 内存文件系统：用于扫描、索引与只读守护测试。 */
 export function createMemoryFs(
   initial: Record<string, string> = {},
@@ -30,22 +34,24 @@ export function createMemoryFs(
 
   const writes: string[] = [];
 
-  const resolve = (path: string): string => {
-    const normalized = normalizePath(path);
-    const target = links.get(normalized);
-    return target ? resolveContent(target) : normalized;
+  /** 按最长链接前缀解析真实路径；遇环时停止并返回当前路径。 */
+  const resolvePath = (path: string): string => {
+    let current = normalizePath(path);
+    const seen = new Set<string>();
+    for (;;) {
+      if (seen.has(current)) return current;
+      seen.add(current);
+      let matched: [string, string] | undefined;
+      for (const [link, target] of links) {
+        if (!isUnderOrEqual(current, link)) continue;
+        if (!matched || link.length > matched[0].length) matched = [link, target];
+      }
+      if (!matched) return current;
+      current = normalizePath(`${matched[1]}${current.slice(matched[0].length)}`);
+    }
   };
 
-  const resolveContent = (path: string): string => {
-    const normalized = normalizePath(path);
-    const target = links.get(normalized);
-    return target ? resolveContent(target) : normalized;
-  };
-
-  const readContent = (path: string): string | undefined => {
-    const normalized = resolve(path);
-    return files.get(normalized);
-  };
+  const readContent = (path: string): string | undefined => files.get(resolvePath(path));
 
   const fs: FileSystem = {
     async readFile(path) {
@@ -60,30 +66,20 @@ export function createMemoryFs(
     },
     async stat(path) {
       const normalized = normalizePath(path);
-      const linkTarget = links.get(normalized);
-      if (linkTarget) {
-        const targetContent = files.get(resolve(normalized));
-        if (targetContent === undefined) return null;
-        return {
-          size: utf8Encode(targetContent).length,
-          mtimeMs: 1000,
-          isFile: true,
-          isDirectory: false,
-          isSymbolicLink: true,
-        };
-      }
-      const content = files.get(normalized);
+      const resolved = resolvePath(normalized);
+      const isSymbolicLink = resolved !== normalized;
+      const content = files.get(resolved);
       if (content !== undefined) {
         return {
           size: utf8Encode(content).length,
           mtimeMs: 1000,
           isFile: true,
           isDirectory: false,
-          isSymbolicLink: false,
+          isSymbolicLink,
         };
       }
-      if (dirs.has(normalized)) {
-        return { size: 0, mtimeMs: 1000, isFile: false, isDirectory: true, isSymbolicLink: false };
+      if (dirs.has(resolved)) {
+        return { size: 0, mtimeMs: 1000, isFile: false, isDirectory: true, isSymbolicLink };
       }
       return null;
     },
@@ -95,22 +91,28 @@ export function createMemoryFs(
       return this.stat(normalized);
     },
     async readDir(path) {
-      const parent = normalizePath(path);
-      const entries = new Map<string, boolean>();
+      const parent = resolvePath(path);
+      const entries = new Map<string, { isFile: boolean; isDirectory: boolean; isSymbolicLink: boolean }>();
       for (const file of files.keys()) {
-        if (dirName(file) === parent) entries.set(baseName(file), true);
-      }
-      for (const link of links.keys()) {
-        if (dirName(link) === parent) entries.set(baseName(link), true);
+        if (dirName(file) === parent) {
+          entries.set(baseName(file), { isFile: true, isDirectory: false, isSymbolicLink: false });
+        }
       }
       for (const dir of dirs) {
-        if (dirName(dir) === parent) entries.set(baseName(dir), false);
+        if (dirName(dir) === parent) {
+          entries.set(baseName(dir), { isFile: false, isDirectory: true, isSymbolicLink: false });
+        }
       }
-      return [...entries].map(([name, isFile]) => ({
-        name,
-        isFile,
-        isDirectory: !isFile,
-      }));
+      for (const link of links.keys()) {
+        if (dirName(link) !== parent) continue;
+        const target = resolvePath(link);
+        entries.set(baseName(link), {
+          isFile: files.has(target),
+          isDirectory: dirs.has(target),
+          isSymbolicLink: true,
+        });
+      }
+      return [...entries].map(([name, entry]) => ({ name, ...entry }));
     },
     async writeTextFileAtomic(path, content) {
       writes.push(normalizePath(path));
@@ -126,8 +128,7 @@ export function createMemoryFs(
     },
     async removeDir(path) {
       const normalized = normalizePath(path);
-      const inside = (candidate: string): boolean =>
-        candidate === normalized || candidate.startsWith(`${normalized}/`);
+      const inside = (candidate: string): boolean => isUnderOrEqual(candidate, normalized);
       for (const key of [...files.keys()]) if (inside(key)) files.delete(key);
       for (const key of [...links.keys()]) if (inside(key)) links.delete(key);
       for (const dir of [...dirs]) if (inside(dir)) dirs.delete(dir);
@@ -140,6 +141,12 @@ export function createMemoryFs(
       const target = links.get(normalizePath(path));
       if (!target) throw new Error(`不是符号链接：${path}`);
       return target;
+    },
+    async realpath(path) {
+      const normalized = normalizePath(path);
+      const resolved = resolvePath(normalized);
+      if (files.has(resolved) || dirs.has(resolved)) return resolved;
+      return null;
     },
   };
 

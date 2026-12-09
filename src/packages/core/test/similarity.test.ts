@@ -233,3 +233,27 @@ describe('性能基准', () => {
     expect(elapsed).toBeLessThan(15_000);
   }, 60_000);
 });
+
+describe('生成物排除', () => {
+  it('generated 记录不产生相似候选', async () => {
+    const body = `${X1}${X1}${X1}`;
+    const normal = record('/a/SKILL.md', body);
+    const generated = { ...record('/b/SKILL.md', body), generated: 'magpie-router' as const };
+    const memory = createMemoryFs({
+      '/a/SKILL.md': skillFile(body),
+      '/b/SKILL.md': skillFile(body),
+    });
+
+    const result = await computeSimilarity(memory.fs, [normal, generated]);
+    expect(result.groups).toEqual([]);
+  });
+
+  it('仅生成物变化不改变来源摘要', () => {
+    const normal = record('/a/SKILL.md', X1);
+    const first = { ...record('/router/SKILL.md', X2), generated: 'magpie-router' as const };
+    const second = { ...record('/router/SKILL.md', X3), generated: 'magpie-router' as const };
+
+    expect(sourceDigest([normal, first])).toBe(sourceDigest([normal]));
+    expect(sourceDigest([normal, first])).toBe(sourceDigest([normal, second]));
+  });
+});

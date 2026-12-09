@@ -102,3 +102,99 @@ describe('scanInstances', () => {
     expect(record?.error).toContain('读取失败');
   });
 });
+
+describe('目录符号链接', () => {
+  it('跟随链接目录并记录 linkTarget', async () => {
+    const memory = createMemoryFs(
+      { '/hub/skills/pdf-toolkit/SKILL.md': PDF },
+      { '/home/dev/.cursor/skills/pdf-toolkit': '/hub/skills/pdf-toolkit' },
+    );
+
+    const [record] = await scanInstance(memory.fs, CURSOR);
+    expect(record?.relativePath).toBe('pdf-toolkit/SKILL.md');
+    expect(record?.link).toBe('symlink');
+    expect(record?.linkTarget).toBe('/hub/skills/pdf-toolkit/SKILL.md');
+  });
+
+  it('两个链接指向同一目录只产生一条记录', async () => {
+    const memory = createMemoryFs(
+      { '/hub/skills/pdf-toolkit/SKILL.md': PDF },
+      {
+        '/home/dev/.cursor/skills/a': '/hub/skills/pdf-toolkit',
+        '/home/dev/.cursor/skills/b': '/hub/skills/pdf-toolkit',
+      },
+    );
+
+    const records = await scanInstance(memory.fs, CURSOR);
+    expect(records).toHaveLength(1);
+  });
+
+  it('链接环不会无限递归', async () => {
+    const memory = createMemoryFs(
+      { '/hub/skills/pdf-toolkit/SKILL.md': PDF },
+      { '/hub/skills/pdf-toolkit/loop': '/hub/skills/pdf-toolkit' },
+    );
+
+    const records = await scanInstance(memory.fs, {
+      ...CURSOR,
+      id: 'cursor-hub',
+      root: '/hub/skills',
+    });
+    expect(records).toHaveLength(1);
+    expect(records[0]?.relativePath).toBe('pdf-toolkit/SKILL.md');
+  });
+
+  it('跳过 .skills 目录中的副本', async () => {
+    const memory = createMemoryFs({
+      '/home/dev/.claude/skills/router/SKILL.md': REVIEW,
+      '/home/dev/.claude/skills/router/.skills/copy/SKILL.md': PDF,
+    });
+
+    const records = await scanInstance(memory.fs, CLAUDE);
+    expect(records).toHaveLength(1);
+    expect(records[0]?.relativePath).toBe('router/SKILL.md');
+  });
+
+  it('caseInsensitive 开启时不同大小写的同一真实路径只收录一次', async () => {
+    const content = '---\nname: dup\ndescription: 重复\n---\n';
+    const memory = createMemoryFs(
+      { '/hub/x/SKILL.md': content, '/HUB/x/SKILL.md': content },
+      {
+        '/home/dev/.cursor/skills/a': '/hub/x',
+        '/home/dev/.cursor/skills/b': '/HUB/x',
+      },
+    );
+
+    const sensitive = await scanInstance(memory.fs, CURSOR, { caseInsensitive: false });
+    const insensitive = await scanInstance(memory.fs, CURSOR, { caseInsensitive: true });
+    expect(sensitive).toHaveLength(2);
+    expect(insensitive).toHaveLength(1);
+  });
+});
+
+describe('Magpie 路由生成物', () => {
+  const ROUTER = [
+    '---',
+    'name: magpie-skills',
+    'description: 技能路由',
+    '---',
+    '',
+    '# The user\'s skills',
+    '',
+    'SKILL.md: `/home/dev/.cursor/skills/magpie-skills/.skills/a/SKILL.md`',
+    '',
+  ].join('\n');
+
+  it('三条件同时满足时标记为 magpie-router', async () => {
+    const memory = createMemoryFs({ '/home/dev/.cursor/skills/magpie-skills/SKILL.md': ROUTER });
+    const [record] = await scanInstance(memory.fs, CURSOR);
+    expect(record?.generated).toBe('magpie-router');
+  });
+
+  it('同名手写技能不标记为生成物', async () => {
+    const handWritten = '---\nname: magpie-skills\ndescription: 自写\n---\n\n# 我的技能\n';
+    const memory = createMemoryFs({ '/home/dev/.cursor/skills/magpie-skills/SKILL.md': handWritten });
+    const [record] = await scanInstance(memory.fs, CURSOR);
+    expect(record?.generated).toBeUndefined();
+  });
+});

@@ -1,4 +1,5 @@
 import {
+  addScanRoot,
   discoverInstances,
   buildSourceRecords,
   getSourcesConfig,
@@ -7,6 +8,8 @@ import {
   loadIndex,
   loadSourcesState,
   refreshIndex,
+  removeScanRoot,
+  resolveScanRoots,
   scanInstances,
   scanReadOnlyResources,
   scanSourceRepo,
@@ -21,6 +24,8 @@ import {
   createDir,
   readDir,
   readTextFile,
+  realpath,
+  reloadScanRoots,
   removeDir,
   removeFile,
   statPath,
@@ -46,11 +51,31 @@ export function createDesktopFs(): FileSystem {
       };
     },
     readDir: (path) => readDir(path),
+    realpath: (path) => realpath(path),
     writeTextFileAtomic: (path, content) => writeTextFileAtomic(path, content),
     mkdirp: (path) => createDir(path),
     removeFile: (path) => removeFile(path),
     removeDir: (path) => removeDir(path),
   };
+}
+
+/** 添加扫描根：先写共享 config.json 的 scanRoots，再授权读取，保证 CLI 与桌面端一致。 */
+export async function addDesktopScanRoot(path: string): Promise<void> {
+  const paths = await appPaths();
+  await addScanRoot(
+    createDesktopFs(),
+    paths.config,
+    { path, agent: 'custom', label: '自定义扫描根' },
+    { caseInsensitive: true },
+  );
+  await reloadScanRoots();
+}
+
+/** 移除扫描根：同步删除共享 config.json 中的条目并刷新读授权。 */
+export async function removeDesktopScanRoot(path: string): Promise<void> {
+  const paths = await appPaths();
+  await removeScanRoot(createDesktopFs(), paths.config, path, { caseInsensitive: true });
+  await reloadScanRoots();
 }
 
 /** 扫描全部 agent 目录并刷新索引：先读既有索引，保留标签与 stale 元数据。 */
@@ -63,10 +88,10 @@ export async function scanAndSaveIndex(): Promise<{ skills: SkillRecord[]; scann
     pathExists: () => true,
   };
 
-  const instances = discoverInstances(env, {});
-  const records = await scanInstances(fs, instances);
-
   const loadedConfig = await loadConfig(fs, paths.config);
+  const resolved = resolveScanRoots(discoverInstances(env, {}), loadedConfig.config, env);
+  const records = await scanInstances(fs, resolved.instances, { caseInsensitive: env.platform === 'win32' });
+
   const sources = getSourcesConfig(loadedConfig.config);
   const sourceState = await loadSourcesState(fs, joinPath(paths.manageSkillsDir, 'sources-state.json'));
   const scannedSourceIds = new Set<string>();

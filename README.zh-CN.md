@@ -72,6 +72,23 @@ npx manage-skills target status
 - `promote` 只把已审技能写入目标仓库本地 clone 的 `kept/`，同名不同来源追加 `--<source-id>`；工具**不**执行 commit / push。
 - 配置写在 `~/.manage-skills/config.json` 的 `sources` 与 `targetRepo`，状态写在 `sources-state.json`。
 
+## 扫描范围、链接与生成物
+
+除内置的 `~/.claude/skills`、`~/.cursor/skills`、`~/.codex/skills`、`~/.hermes/skills` 外，可在 `~/.manage-skills/config.json` 的 `scanRoots` 追加共享目录（必须写绝对路径，不支持 `~`）：
+
+```json
+{
+  "scanRoots": [
+    { "path": "C:\\Users\\<用户名>\\.agents\\skills", "agent": "custom", "label": "共享技能目录（Codex/Cursor）" }
+  ]
+}
+```
+
+- 桌面端「添加扫描根」会把目录同时写入 `config.json` 和桌面授权文件，重启后桌面端与 CLI 都扫描该目录。
+- 指向目录的符号链接会被跟随，索引记录 `link` 与 `linkTarget`；同一真实路径只收录一次，链接环会安全终止。
+- 名为 `.skills` 的目录会被跳过（Magpie 路由包内的副本不计入技能总数）。
+- Magpie 生成的 `magpie-skills` 路由索引仍显示在技能列表，但不参与审计计数与相似度计算。
+
 ## 备份清理
 
 每次执行同步会在 `~/.manage-skills/backups/<时间戳>/` 写入完整备份，默认不自动删除：

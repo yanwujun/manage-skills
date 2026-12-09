@@ -1,9 +1,10 @@
-import { dirName } from '../utils/path.js';
+import { dirName, normalizePath } from '../utils/path.js';
 import type { FileSystem, FileSystemReader } from '../utils/fs.js';
 import type {
   EmbeddingConfig,
   ManageSkillsConfig,
   RemoteEmbeddingConfig,
+  ScanRootConfig,
   SourceConfig,
   TargetRepoConfig,
 } from '../types/index.js';
@@ -99,6 +100,89 @@ export async function updateSimilarityPrefs(
 /** 远程 git 地址：带协议头（含 file://）或以 git@ 开头的 scp 形式。 */
 export function isValidGitUrl(value: string): boolean {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^git@/.test(value);
+}
+
+function getScanRoots(config: ManageSkillsConfig): ScanRootConfig[] {
+  const raw = Array.isArray(config.scanRoots) ? config.scanRoots : [];
+  const roots: ScanRootConfig[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const path = typeof item.path === 'string' ? normalizePath(item.path.trim()) : '';
+    if (!path || seen.has(path)) continue;
+    seen.add(path);
+    roots.push({
+      path,
+      ...(item.agent ? { agent: item.agent } : {}),
+      ...(item.label ? { label: item.label } : {}),
+    });
+  }
+  return roots;
+}
+
+export interface AddScanRootOptions {
+  /** Windows 下按大小写不敏感去重 */
+  caseInsensitive?: boolean;
+}
+
+function sameRoot(a: string, b: string, caseInsensitive: boolean): boolean {
+  return caseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+/**
+ * 追加一个共享扫描根（`config.json` 的 `scanRoots`），保留其它字段。
+ * 路径按规范化形式去重；现有配置无法解析时抛错且不写入。
+ */
+export async function addScanRoot(
+  fs: FileSystem,
+  configPath: string,
+  entry: ScanRootConfig,
+  options: AddScanRootOptions = {},
+): Promise<ScanRootConfig[]> {
+  const loaded = await loadConfig(fs, configPath);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原文件`);
+  const path = normalizePath(entry.path.trim());
+  if (!path) throw new Error('扫描根路径不能为空');
+  const current = getScanRoots(loaded.config);
+  const exists = current.some((item) => sameRoot(item.path, path, options.caseInsensitive ?? false));
+  const next = exists
+    ? current
+    : [
+        ...current,
+        {
+          path,
+          ...(entry.agent ? { agent: entry.agent } : {}),
+          ...(entry.label ? { label: entry.label } : {}),
+        },
+      ];
+  if (!exists) {
+    const config: ManageSkillsConfig = { ...loaded.config, scanRoots: next };
+    await fs.mkdirp(dirName(configPath));
+    await fs.writeTextFileAtomic(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  }
+  return next;
+}
+
+/** 从共享扫描根中移除目标路径；未命中时返回原列表且不写盘。 */
+export async function removeScanRoot(
+  fs: FileSystem,
+  configPath: string,
+  path: string,
+  options: AddScanRootOptions = {},
+): Promise<ScanRootConfig[]> {
+  const loaded = await loadConfig(fs, configPath);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原文件`);
+  const target = normalizePath(path.trim());
+  const current = getScanRoots(loaded.config);
+  const next = current.filter(
+    (item) => !sameRoot(item.path, target, options.caseInsensitive ?? false),
+  );
+  if (next.length !== current.length) {
+    const config: ManageSkillsConfig = { ...loaded.config, scanRoots: next };
+    await fs.mkdirp(dirName(configPath));
+    await fs.writeTextFileAtomic(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  }
+  return next;
 }
 
 /**

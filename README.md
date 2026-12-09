@@ -73,6 +73,23 @@ npx manage-skills target status
 - `promote` writes only reviewed skills into `kept/` of the target repo's local clone; name collisions across sources get a `--<source-id>` suffix. The tool never commits or pushes.
 - Config lives in `sources` and `targetRepo` in `~/.manage-skills/config.json`; state lives in `sources-state.json`.
 
+## Scan roots, links, and generated files
+
+Besides the built-in `~/.claude/skills`, `~/.cursor/skills`, `~/.codex/skills`, and `~/.hermes/skills`, add shared directories through `scanRoots` in `~/.manage-skills/config.json` (absolute paths only; `~` is not expanded):
+
+```json
+{
+  "scanRoots": [
+    { "path": "C:\\Users\\<user>\\.agents\\skills", "agent": "custom", "label": "Shared skills (Codex/Cursor)" }
+  ]
+}
+```
+
+- "Add scan root" in the desktop app writes the directory to both `config.json` and the desktop grant file, so the desktop app and the CLI scan it after a restart.
+- Directory symlinks are followed; entries record `link` and `linkTarget`. Each real path is indexed once and link cycles terminate safely.
+- Directories named `.skills` are skipped, so copies inside the Magpie router pack do not inflate the skill count.
+- The generated `magpie-skills` router index stays visible in the skill list but is excluded from audit counts and similarity.
+
 ## Backup cleanup
 
 Every sync writes a full backup under `~/.manage-skills/backups/<timestamp>/` and

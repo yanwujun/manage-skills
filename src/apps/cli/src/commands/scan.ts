@@ -52,7 +52,7 @@ export async function runScan(options: ScanOptions): Promise<number> {
   const { instances, warnings } = resolveScanRoots(base, config, env);
   for (const warning of warnings) console.error(`[warn] ${warning}`);
 
-  const records = await scanInstances(fs, instances);
+  const records = await scanInstances(fs, instances, { caseInsensitive: env.platform === 'win32' });
   const idxPath = indexPath(env.homedir);
   const loaded = await loadIndex(fs, idxPath);
   if (loaded.error) {
