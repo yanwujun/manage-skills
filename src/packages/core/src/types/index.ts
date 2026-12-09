@@ -141,6 +141,16 @@ export interface SkillFrontmatter {
 
 export type SkillStatus = 'ok' | 'invalid';
 
+/** 技能文件无法解析的细分原因。 */
+export type SkillErrorKind =
+  | 'nul'
+  | 'empty'
+  | 'encoding'
+  | 'yaml'
+  | 'frontmatter-missing'
+  | 'read-failed'
+  | 'symlink-broken';
+
 /** 手工标签的增量记录：有效标签 = (frontmatter 标签 ∪ added) - removed。 */
 export interface TagState {
   added: string[];
@@ -165,6 +175,8 @@ export interface SkillRecord {
   frontmatter: SkillFrontmatter;
   status: SkillStatus;
   error?: string;
+  /** 无法解析的细分原因（旧索引可能缺失） */
+  errorKind?: SkillErrorKind;
   /** 手工标签增量（由 tag-and-similarity 能力维护） */
   tagState?: TagState;
   /** 分类及其来源（由分类能力维护） */

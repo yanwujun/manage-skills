@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Box,
   Button,
   MenuItem,
@@ -170,20 +169,6 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
           {message}
         </Typography>
       )}
-      {auditFocus && (
-        <Alert
-          severity="info"
-          sx={{ mb: 1.5 }}
-          onClose={() => {
-            // 清除聚焦：同时撤销跳转时写入的状态筛选，恢复显示全部技能。
-            setAuditFocus(null);
-            setFilters({ state: '' });
-          }}
-        >
-          正在查看审计结果：{auditFocus.label} · {auditFocus.paths.length} 项
-        </Alert>
-      )}
-
       <Stack direction="row" spacing={1} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
         <TextField
           size="small"
@@ -213,14 +198,19 @@ export function SkillList({ loading = false }: { loading?: boolean }) {
         <Select
           size="small"
           displayEmpty
-          value={filters.state}
+          value={auditFocus ? `audit:${auditFocus.kind}` : filters.state}
           onChange={(event) => {
-            // 手动改状态即退出审计聚焦，避免与聚焦路径叠加出空列表。
+            const value = event.target.value;
+            // 当前审计类别本身不需要切换；选择其它状态即退出审计聚焦。
+            if (value.startsWith('audit:')) return;
             if (auditFocus) setAuditFocus(null);
-            setFilters({ state: event.target.value as typeof filters.state });
+            setFilters({ state: value as typeof filters.state });
           }}
         >
           <MenuItem value="">全部状态</MenuItem>
+          {auditFocus && (
+            <MenuItem value={`audit:${auditFocus.kind}`}>{auditFocus.label}</MenuItem>
+          )}
           <MenuItem value="ok">正常</MenuItem>
           <MenuItem value="invalid">invalid</MenuItem>
           <MenuItem value="stale">stale</MenuItem>

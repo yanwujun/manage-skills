@@ -5,6 +5,7 @@ const KIND_ORDER: Finding['kind'][] = [
   'name-path-conflict',
   'drift',
   'version-drift',
+  'unversioned',
   'similar',
   'dup',
 ];

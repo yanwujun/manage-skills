@@ -32,6 +32,8 @@ export interface VersionDrift {
   latest: HistoryEntry;
   /** 当前 version 段的第一条历史（基线） */
   baseline: HistoryEntry;
+  /** 该路径历史中是否声明过 version */
+  everVersioned: boolean;
 }
 
 /**
@@ -58,7 +60,13 @@ export function findVersionDrifts(entries: HistoryEntry[]): VersionDrift[] {
     while (index > 0 && (list[index - 1]!.version ?? '') === version) index -= 1;
     const baseline = list[index]!;
     if (baseline.hash === latest.hash) continue;
-    drifts.push({ path, name: historyName(latest), latest, baseline });
+    drifts.push({
+      path,
+      name: historyName(latest),
+      latest,
+      baseline,
+      everVersioned: list.some((entry) => Boolean(entry.version)),
+    });
   }
 
   return drifts.sort((a, b) => a.path.localeCompare(b.path));

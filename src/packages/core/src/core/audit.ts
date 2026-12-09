@@ -7,8 +7,12 @@ import type {
   FindingKind,
 } from '../report/types.js';
 import type { SimilarityGroup } from './similarity.js';
-import type { HistoryEntry, SkillRecord } from '../types/index.js';
+import type { HistoryEntry, SkillErrorKind, SkillRecord } from '../types/index.js';
 import { findVersionDrifts } from './history.js';
+import {
+  filterSuppressedFindings,
+  type AuditSuppressionEntry,
+} from '../storage/audit-suppressions.js';
 
 const HERMES_DESCRIPTION_LIMIT = 60;
 
@@ -19,6 +23,8 @@ export interface AuditBuildOptions extends AuditOptions {
   similarityGroups?: SimilarityGroup[];
   /** 版本历史（用于 version-drift 判定） */
   history?: HistoryEntry[];
+  /** 已忽略的审计项（key 匹配后从报告与计数中剔除） */
+  suppressions?: AuditSuppressionEntry[];
 }
 
 function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
@@ -47,6 +53,7 @@ function emptyCounts(): Record<FindingKind, number> {
     'name-path-conflict': 0,
     similar: 0,
     'version-drift': 0,
+    unversioned: 0,
   };
 }
 
@@ -62,6 +69,23 @@ function detectVersionDrift(
   for (const drift of findVersionDrifts(history)) {
     const record = byPath.get(drift.path);
     if (!record) continue;
+
+    if (!drift.everVersioned) {
+      findings.push({
+        id: `unversioned:${drift.path}`,
+        kind: 'unversioned',
+        severity: 'info',
+        title: `未声明版本：${skillName(record)}`,
+        message: '内容已变化，frontmatter 从未声明 version',
+        sides: [toFindingSide(record)],
+        evidence: {
+          hash: drift.latest.hash,
+          previousHash: drift.baseline.hash,
+        },
+        suggestion: '如需版本纪律，请在 frontmatter 补 version 基线（如 0.1.0）后重新扫描',
+      });
+      continue;
+    }
 
     const version = drift.latest.version;
     findings.push({
@@ -156,6 +180,20 @@ function detectDup(records: SkillRecord[]): Finding[] {
   return findings;
 }
 
+const INVALID_SUGGESTIONS: Record<SkillErrorKind, string> = {
+  nul: '文件内容为 NUL 填充，编辑无法修复；请从备份或其它副本恢复，或确认后删除该技能目录',
+  empty: '文件内容为空；请补全 frontmatter 与正文，或确认后删除',
+  encoding: '文件不是有效 UTF-8；请转码为 UTF-8 后重新扫描',
+  yaml: '修复 frontmatter 的 YAML 语法后重新扫描',
+  'frontmatter-missing': '在文件开头补上 --- 包裹的 frontmatter',
+  'read-failed': '检查文件权限或占用后重新扫描',
+  'symlink-broken': '修复或移除失效的符号链接',
+};
+
+function invalidSuggestion(errorKind: SkillErrorKind | undefined): string {
+  return errorKind ? INVALID_SUGGESTIONS[errorKind] : '补齐或修复 frontmatter 后重新扫描';
+}
+
 function detectInvalid(records: SkillRecord[]): Finding[] {
   const findings: Finding[] = [];
 
@@ -171,9 +209,10 @@ function detectInvalid(records: SkillRecord[]): Finding[] {
         evidence: {
           agent: record.agent,
           instanceId: record.instanceId,
+          ...(record.errorKind ? { errorKind: record.errorKind } : {}),
           ...(record.error ? { reason: record.error } : {}),
         },
-        suggestion: '补齐或修复 frontmatter 后重新扫描',
+        suggestion: invalidSuggestion(record.errorKind),
       });
     }
 
@@ -260,14 +299,17 @@ export async function buildAuditReport(
   records: SkillRecord[],
   options: AuditBuildOptions = {},
 ): Promise<AuditReport> {
-  const findings = [
-    ...(await detectDrift(records, options)),
-    ...detectDup(records),
-    ...detectInvalid(records),
-    ...detectNamePathConflict(records),
-    ...detectSimilar(records, options.similarityGroups),
-    ...detectVersionDrift(records, options.history),
-  ];
+  const findings = filterSuppressedFindings(
+    [
+      ...(await detectDrift(records, options)),
+      ...detectDup(records),
+      ...detectInvalid(records),
+      ...detectNamePathConflict(records),
+      ...detectSimilar(records, options.similarityGroups),
+      ...detectVersionDrift(records, options.history),
+    ],
+    options.suppressions ?? [],
+  );
 
   const counts = emptyCounts();
   for (const finding of findings) {

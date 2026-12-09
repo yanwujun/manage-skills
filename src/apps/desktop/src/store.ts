@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   AgentId,
+  AuditSuppressionEntry,
   ReadOnlyResource,
   ReadOnlyResourceKind,
   SkillRecord,
@@ -66,6 +67,10 @@ interface UiState {
   ignoredPairs: string[];
   /** 相似组展示阈值（默认 0.6），与 CLI 共享 */
   similarityThreshold: number;
+  /** 已忽略的审计项，与 CLI 共享 */
+  auditSuppressions: AuditSuppressionEntry[];
+  /** 抑制表读写失败时的提示 */
+  suppressionsError: string;
   /** 共享偏好读写失败时的提示（例如 config.json 损坏） */
   prefsError: string;
   setView: (view: ViewKey) => void;
@@ -88,6 +93,11 @@ interface UiState {
   ignorePair: (a: string, b: string) => void;
   unignorePair: (key: string) => void;
   setSimilarityThreshold: (threshold: number) => void;
+  /** 从抑制表载入（不会触发额外的持久化语义，由调用方控制时机） */
+  hydrateAuditSuppressions: (entries: AuditSuppressionEntry[]) => void;
+  suppressAuditFinding: (entry: AuditSuppressionEntry) => void;
+  unsuppressAuditFinding: (key: string) => void;
+  setSuppressionsError: (message: string) => void;
   /** 从共享配置载入偏好（不会触发额外的持久化语义，由调用方控制时机） */
   hydratePrefs: (prefs: { ignoredPairs: string[]; showThreshold: number }) => void;
   setPrefsError: (message: string) => void;
@@ -115,6 +125,8 @@ export const useUiStore = create<UiState>((set) => ({
   archiveTargets: {},
   ignoredPairs: [],
   similarityThreshold: 0.6,
+  auditSuppressions: [],
+  suppressionsError: '',
   prefsError: '',
   setView: (view) => set({ view }),
   setSearch: (search) =>
@@ -194,6 +206,17 @@ export const useUiStore = create<UiState>((set) => ({
   hydratePrefs: (prefs) =>
     set({ ignoredPairs: [...prefs.ignoredPairs], similarityThreshold: prefs.showThreshold }),
   setPrefsError: (message) => set({ prefsError: message }),
+  hydrateAuditSuppressions: (entries) => set({ auditSuppressions: [...entries] }),
+  suppressAuditFinding: (entry) =>
+    set((state) => {
+      if (state.auditSuppressions.some((item) => item.key === entry.key)) return state;
+      return { auditSuppressions: [...state.auditSuppressions, entry] };
+    }),
+  unsuppressAuditFinding: (key) =>
+    set((state) => ({
+      auditSuppressions: state.auditSuppressions.filter((item) => item.key !== key),
+    })),
+  setSuppressionsError: (message) => set({ suppressionsError: message }),
 }));
 
 export const VIEW_LABELS: Record<ViewKey, string> = {

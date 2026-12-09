@@ -3,6 +3,7 @@ import {
   buildAuditReport,
   renderAuditMarkdown,
   scanInstances,
+  suppressionKeyForFinding,
   type AgentInstance,
   type HistoryEntry,
   type SimilarityGroup,
@@ -94,10 +95,21 @@ describe('dup 检测', () => {
 describe('invalid 检测', () => {
   it('解析失败的技能产出 invalid', async () => {
     const report = await buildAuditReport([
-      record({ status: 'invalid', error: 'frontmatter 缺失' }),
+      record({ status: 'invalid', error: 'frontmatter 缺失', errorKind: 'frontmatter-missing' }),
     ]);
     expect(report.counts.invalid).toBe(1);
     expect(report.findings[0]?.evidence.reason).toBe('frontmatter 缺失');
+    expect(report.findings[0]?.evidence.errorKind).toBe('frontmatter-missing');
+  });
+
+  it('NUL 损坏给出恢复建议', async () => {
+    const report = await buildAuditReport([
+      record({ status: 'invalid', error: '文件内容为 NUL 填充', errorKind: 'nul' }),
+    ]);
+    const finding = report.findings.find((item) => item.kind === 'invalid');
+    expect(finding?.evidence.errorKind).toBe('nul');
+    expect(finding?.suggestion).toContain('NUL');
+    expect(finding?.suggestion).toContain('编辑无法修复');
   });
 
   it('Hermes description 超过 60 字符产出 invalid', async () => {
@@ -285,7 +297,7 @@ describe('version-drift 检测', () => {
     expect(report.counts['version-drift']).toBe(0);
   });
 
-  it('版本号缺失时提示补充', async () => {
+  it('版本号缺失时归为未声明版本', async () => {
     const report = await buildAuditReport(
       [record({ hash: 'new-hash', frontmatter: { name: 'foo' } })],
       {
@@ -295,8 +307,10 @@ describe('version-drift 检测', () => {
         ],
       },
     );
-    const finding = report.findings.find((item) => item.kind === 'version-drift');
-    expect(finding?.message).toContain('缺少 version 字段');
+    expect(report.counts['version-drift']).toBe(0);
+    expect(report.counts.unversioned).toBe(1);
+    const finding = report.findings.find((item) => item.kind === 'unversioned');
+    expect(finding?.message).toContain('从未声明 version');
   });
 
   it('无历史基线不产出', async () => {
@@ -314,6 +328,32 @@ describe('version-drift 检测', () => {
     expect(markdown).toContain('内容已变但版本未升');
     expect(markdown).not.toContain('body');
     expect(JSON.stringify(report)).not.toContain('body');
+  });
+});
+
+describe('审计抑制', () => {
+  it('抑制项从报告与计数中剔除', async () => {
+    const records = [
+      record({ path: '/a/foo/SKILL.md', hash: 'h1' }),
+      record({ path: '/b/foo/SKILL.md', hash: 'h2', instanceId: 'cursor', agent: 'cursor' }),
+    ];
+    const first = await buildAuditReport(records);
+    const drift = first.findings.find((item) => item.kind === 'drift');
+    expect(drift).toBeDefined();
+
+    const suppressed = await buildAuditReport(records, {
+      suppressions: [
+        {
+          key: suppressionKeyForFinding(drift!),
+          kind: 'drift',
+          sides: drift!.sides.map((side) => ({ path: side.path, hash: side.hash })),
+          createdAt: '2026-12-09T00:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(suppressed.counts.drift).toBe(0);
+    expect(suppressed.total).toBe(0);
   });
 });
 

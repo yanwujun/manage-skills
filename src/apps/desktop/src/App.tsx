@@ -56,6 +56,10 @@ import { SettingsView } from './features/settings/SettingsView';
 import { SourceReviewView } from './features/sources/SourceReviewView';
 import { pullDueSources } from './features/sources/service';
 import { loadSharedPrefs, startSharedPrefsAutoSave } from './features/settings/prefs-sync';
+import {
+  loadAuditSuppressionsPrefs,
+  startAuditSuppressionsAutoSave,
+} from './features/settings/audit-suppressions-sync';
 import { OverviewView } from './features/overview/OverviewView';
 import { AuditView } from './features/audit/AuditView';
 import { BackupView } from './features/backup/BackupView';
@@ -173,6 +177,7 @@ export default function App() {
       } catch (err) {
         useUiStore.getState().setPrefsError(err instanceof Error ? err.message : String(err));
       }
+      await loadAuditSuppressionsPrefs();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -183,8 +188,12 @@ export default function App() {
   useEffect(() => {
     // 先挂载自动写回，再载入偏好：载入只会 hydrate 而不会产生多余写入
     const stopAutoSave = startSharedPrefsAutoSave();
+    const stopSuppressionsAutoSave = startAuditSuppressionsAutoSave();
     void load();
-    return stopAutoSave;
+    return () => {
+      stopAutoSave();
+      stopSuppressionsAutoSave();
+    };
   }, []);
 
   useEffect(() => {

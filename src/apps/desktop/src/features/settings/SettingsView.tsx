@@ -15,6 +15,7 @@ import {
 import { appPaths, listAllowedRoots, removeRoot, type AppPaths } from '../../api/fs';
 import { useUiStore } from '../../store';
 import { SourceSettings } from '../sources/SourceSettings';
+import { AUDIT_KIND_META } from '../audit/audit-groups';
 import { AppearanceSettings } from './AppearanceSettings';
 import { EmbeddingSettings } from './EmbeddingSettings';
 import { TranslationSettings } from './TranslationSettings';
@@ -22,6 +23,16 @@ import { UpdateSection } from '../update/UpdateSection';
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function auditKindLabel(kind: string): string {
+  return AUDIT_KIND_META.find((meta) => meta.kind === kind)?.label ?? kind;
+}
+
+function formatTime(value: string): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -42,6 +53,9 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
   const ignoredPairs = useUiStore((state) => state.ignoredPairs);
   const unignorePair = useUiStore((state) => state.unignorePair);
   const prefsError = useUiStore((state) => state.prefsError);
+  const auditSuppressions = useUiStore((state) => state.auditSuppressions);
+  const unsuppressAuditFinding = useUiStore((state) => state.unsuppressAuditFinding);
+  const suppressionsError = useUiStore((state) => state.suppressionsError);
 
   const [paths, setPaths] = useState<AppPaths | null>(null);
   const [roots, setRoots] = useState<string[]>([]);
@@ -184,6 +198,46 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
                       secondary={`↔ ${b}`}
                       primaryTypographyProps={{ noWrap: true, title: a }}
                       secondaryTypographyProps={{ noWrap: true, title: b }}
+                    />
+                  </ListItem>
+                );
+              })}
+            </List>
+          </Paper>
+        )}
+      </Section>
+
+      <Section title={`已忽略的审计项（${auditSuppressions.length}）`}>
+        <Divider sx={{ mb: 1 }} />
+        {suppressionsError && (
+          <Alert severity="warning" sx={{ mb: 1 }}>
+            {suppressionsError}
+          </Alert>
+        )}
+        {auditSuppressions.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">
+            暂无忽略记录。在「审计」中逐条忽略后出现在这里。
+          </Typography>
+        ) : (
+          <Paper variant="outlined">
+            <List dense disablePadding>
+              {auditSuppressions.map((entry) => {
+                const paths = entry.sides.map((side) => side.path).join('、');
+                return (
+                  <ListItem
+                    key={entry.key}
+                    divider
+                    secondaryAction={
+                      <Button size="small" onClick={() => unsuppressAuditFinding(entry.key)}>
+                        撤销忽略
+                      </Button>
+                    }
+                  >
+                    <ListItemText
+                      primary={`${auditKindLabel(entry.kind)} · ${paths}`}
+                      secondary={`忽略于 ${formatTime(entry.createdAt)}`}
+                      primaryTypographyProps={{ noWrap: true, title: paths }}
+                      secondaryTypographyProps={{ noWrap: true }}
                     />
                   </ListItem>
                 );

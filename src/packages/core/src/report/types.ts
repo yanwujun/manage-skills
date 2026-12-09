@@ -1,4 +1,4 @@
-import type { AgentId, SkillRecord } from '../types/index.js';
+import type { AgentId, SkillErrorKind, SkillRecord } from '../types/index.js';
 import type { TextDiffStats } from '../utils/text-diff.js';
 
 export type FindingKind =
@@ -7,7 +7,8 @@ export type FindingKind =
   | 'invalid'
   | 'name-path-conflict'
   | 'similar'
-  | 'version-drift';
+  | 'version-drift'
+  | 'unversioned';
 
 export type FindingSeverity = 'error' | 'warning' | 'info';
 
@@ -34,6 +35,8 @@ export interface FindingEvidence {
   relativePath?: string;
   /** 解析失败原因等 */
   reason?: string;
+  /** 解析失败的细分原因 */
+  errorKind?: SkillErrorKind;
   /** 内容差异统计（默认脱敏，不含差异行） */
   diffStats?: TextDiffStats;
   /** 版本历史基线 hash（仅 version-drift） */

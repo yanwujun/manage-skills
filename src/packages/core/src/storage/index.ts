@@ -7,6 +7,7 @@ export * from './history-store.js';
 export * from './blob-store.js';
 export * from './eval-store.js';
 export * from './config-store.js';
+export * from './audit-suppressions.js';
 export * from './sources-state-store.js';
 export * from './vector-store.js';
 export * from './translation-store.js';

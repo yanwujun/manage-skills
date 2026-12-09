@@ -1,11 +1,12 @@
 import { parse as parseYaml } from 'yaml';
-import type { SkillFrontmatter } from '../types/index.js';
+import type { SkillErrorKind, SkillFrontmatter } from '../types/index.js';
 
 export interface ParsedSkillFile {
   frontmatter: SkillFrontmatter;
   body: string;
   status: 'ok' | 'invalid';
   error?: string;
+  errorKind?: SkillErrorKind;
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n?---\r?\n?/;
@@ -45,9 +46,27 @@ function errorMessage(error: unknown): string {
  */
 export function parseSkillFile(content: string): ParsedSkillFile {
   const text = content.replace(/^\uFEFF/, '');
+  if (text.includes('\u0000')) {
+    return {
+      frontmatter: {},
+      body: text,
+      status: 'invalid',
+      errorKind: 'nul',
+      error: '文件内容为 NUL 填充，疑似损坏',
+    };
+  }
+  if (text.trim() === '') {
+    return { frontmatter: {}, body: text, status: 'invalid', errorKind: 'empty', error: '文件内容为空' };
+  }
   const match = FRONTMATTER.exec(text);
   if (!match) {
-    return { frontmatter: {}, body: text, status: 'invalid', error: 'frontmatter 缺失' };
+    return {
+      frontmatter: {},
+      body: text,
+      status: 'invalid',
+      errorKind: 'frontmatter-missing',
+      error: 'frontmatter 缺失',
+    };
   }
 
   const body = text.slice(match[0].length);
@@ -65,6 +84,12 @@ export function parseSkillFile(content: string): ParsedSkillFile {
       status: 'ok',
     };
   } catch (error) {
-    return { frontmatter: {}, body, status: 'invalid', error: `YAML 解析失败：${errorMessage(error)}` };
+    return {
+      frontmatter: {},
+      body,
+      status: 'invalid',
+      errorKind: 'yaml',
+      error: `YAML 解析失败：${errorMessage(error)}`,
+    };
   }
 }

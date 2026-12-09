@@ -35,7 +35,22 @@
 
 ### Requirement: invalid 检测
 
-系统 SHALL 检出 frontmatter 缺失、YAML 损坏，以及 description 超出目标 agent 限制的技能。
+系统 SHALL 检出 frontmatter 缺失、YAML 损坏、文件内容损坏（NUL 填充、空白、非 UTF-8 编码）、读取失败、符号链接失效，以及 description 超出目标 agent 限制的技能，并按损坏原因给出对应的处理建议。
+
+#### Scenario: NUL 填充文件
+
+- **WHEN** 技能文件内容全部为 NUL 字节
+- **THEN** 报告列出一条 invalid，原因为 `nul`，建议说明编辑无法修复、需从副本恢复或确认后删除
+
+#### Scenario: 空白文件
+
+- **WHEN** 技能文件内容为空或仅含空白字符
+- **THEN** 报告列出一条 invalid，原因为 `empty`
+
+#### Scenario: 非 UTF-8 文件
+
+- **WHEN** 技能文件字节序列不是有效 UTF-8
+- **THEN** 报告列出一条 invalid，原因为 `encoding`，建议转码为 UTF-8 后重新扫描
 
 #### Scenario: Hermes description 超长
 
@@ -86,7 +101,7 @@
 
 ### Requirement: version-drift 检测
 
-系统 SHALL 检出「内容已变化但 frontmatter version 未变」的技能，并在审计报告中列为 `version-drift`；判定以该路径当前 version 段的第一条历史为基线（同一版本段内内容与基线不同即视为漂移）。扫描摘要与审计报告 SHALL 标出该类条目数量。
+系统 SHALL 仅对历史中声明过 `version` 的技能检出「内容已变化但 version 未变」，判定以该路径当前 version 段的第一条历史为基线；从未声明 `version` 的变更 MUST NOT 计入 `version-drift`。
 
 #### Scenario: 内容变化但版本未变
 
@@ -100,8 +115,8 @@
 
 #### Scenario: 版本号缺失
 
-- **WHEN** 某技能内容已变化且 frontmatter 没有 version 字段
-- **THEN** 审计报告列出一条 `version-drift`，提示补充版本号
+- **WHEN** 某技能内容已变化且 frontmatter 没有 `version`
+- **THEN** 不产生 `version-drift`，改由 `unversioned` 信息级条目报告
 
 #### Scenario: 首次收录不产生漂移
 
@@ -112,3 +127,41 @@
 
 - **WHEN** 扫描完成后存在 `version-drift`
 - **THEN** 终端摘要显示该数量，提示用户执行版本升号
+
+### Requirement: unversioned 检测
+
+系统 SHALL 把「从未声明 version 且内容相对首条历史发生变化」的技能列为信息级 `unversioned`，不计入待处理，也不提供自动升号建议。
+
+#### Scenario: 未声明版本的技能内容变化
+
+- **WHEN** 某技能历史中没有任何 `version`，最新内容 hash 与首条历史不同
+- **THEN** 报告列出一条 `unversioned`，说明内容已变化且从未声明版本
+
+#### Scenario: 未声明版本但内容未变
+
+- **WHEN** 某技能历史中没有 `version`，最新内容 hash 与首条历史相同
+- **THEN** 不产生 `unversioned`
+
+### Requirement: 审计抑制
+
+系统 SHALL 支持把单条审计结果标记为已忽略，并持久化到 `~/.manage-skills/audit-suppressions.json`；抑制 key MUST 由类别与全部参与 side 的 `path#hash` 组成，任一文件内容变化后该 key 自动失效。CLI `audit` 与桌面端 SHALL 使用同一份抑制表与同一计数口径。
+
+#### Scenario: 忽略单条结果
+
+- **WHEN** 用户忽略一条审计结果
+- **THEN** 该结果不再出现在报告与类别计数中，且不修改任何技能文件
+
+#### Scenario: 内容变化后重新报出
+
+- **WHEN** 被忽略结果的任一 side 文件内容发生变化
+- **THEN** 原抑制 key 不再匹配，该结果重新出现在报告中
+
+#### Scenario: 抑制表损坏
+
+- **WHEN** `audit-suppressions.json` 不存在、为空或 JSON 损坏
+- **THEN** 审计按无抑制处理并给出告警，不阻断报告生成
+
+#### Scenario: 撤销忽略
+
+- **WHEN** 用户撤销某条忽略
+- **THEN** 该结果立即回到报告与计数中，CLI 下次 `audit` 同样可见

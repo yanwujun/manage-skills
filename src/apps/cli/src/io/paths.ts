@@ -12,6 +12,10 @@ export function configPath(home: string): string {
   return joinPath(home, '.manage-skills', 'config.json');
 }
 
+export function auditSuppressionsPath(home: string): string {
+  return joinPath(home, '.manage-skills', 'audit-suppressions.json');
+}
+
 export function translationsPath(home: string): string {
   return joinPath(home, '.manage-skills', 'translations.json');
 }

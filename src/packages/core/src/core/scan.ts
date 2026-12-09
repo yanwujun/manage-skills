@@ -1,6 +1,6 @@
 import { parseSkillFile } from './frontmatter.js';
 import { sha256Hex } from '../utils/sha256.js';
-import { utf8Decode } from '../utils/encoding.js';
+import { utf8Decode, isValidUtf8 } from '../utils/encoding.js';
 import { baseName, dirName, joinPath, relativeTo } from '../utils/path.js';
 import type { FileSystemReader } from '../utils/fs.js';
 import type { AgentInstance, SkillRecord } from '../types/index.js';
@@ -69,6 +69,7 @@ async function readSkill(
           mtimeMs: 0,
           frontmatter: {},
           status: 'invalid',
+          errorKind: 'symlink-broken',
           link: 'symlink',
           linkBroken: true,
           error: '符号链接失效',
@@ -78,6 +79,19 @@ async function readSkill(
 
     const bytes = await fs.readFile(path);
     const stat = await fs.stat(path);
+    if (!isValidUtf8(bytes)) {
+      return {
+        ...base,
+        hash: sha256Hex(bytes),
+        size: stat?.size ?? bytes.length,
+        mtimeMs: stat?.mtimeMs ?? 0,
+        frontmatter: {},
+        status: 'invalid',
+        errorKind: 'encoding',
+        error: '文件不是有效 UTF-8 编码',
+        ...(isSymlink ? { link: 'symlink' as const } : {}),
+      };
+    }
     const parsed = parseSkillFile(utf8Decode(bytes));
     return {
       ...base,
@@ -90,6 +104,7 @@ async function readSkill(
       },
       status: parsed.status,
       ...(isSymlink ? { link: 'symlink' as const } : {}),
+      ...(parsed.errorKind ? { errorKind: parsed.errorKind } : {}),
       ...(parsed.error ? { error: parsed.error } : {}),
     };
   } catch (error) {
@@ -100,6 +115,7 @@ async function readSkill(
       mtimeMs: 0,
       frontmatter: {},
       status: 'invalid',
+      errorKind: 'read-failed',
       error: `读取失败：${errorMessage(error)}`,
     };
   }

@@ -104,6 +104,7 @@ describe('findVersionDrifts', () => {
       path: SKILL_PATH,
       latest: expect.objectContaining({ hash: 'h3' }),
       baseline: expect.objectContaining({ hash: 'h1' }),
+      everVersioned: true,
     });
   });
 
@@ -132,6 +133,7 @@ describe('findVersionDrifts', () => {
       entry({ hash: 'h2', version: undefined }),
     ]);
     expect(drifts).toHaveLength(1);
+    expect(drifts[0]?.everVersioned).toBe(false);
   });
 
   it('不同路径独立判定', () => {

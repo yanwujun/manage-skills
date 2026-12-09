@@ -4,6 +4,7 @@ import {
   getEmbeddingConfig,
   getSimilarityPrefs,
   joinPath,
+  loadAuditSuppressions,
   loadConfig,
   loadHistory,
   loadIndex,
@@ -14,6 +15,7 @@ import { createNodeFs } from '../io/node-fs.js';
 import { createPlatformEnv } from '../io/env.js';
 import { createCliEmbeddingProvider } from '../io/embedding.js';
 import {
+  auditSuppressionsPath,
   configPath,
   historyPath,
   indexPath,
@@ -77,11 +79,15 @@ export async function runAudit(options: AuditOptions): Promise<number> {
   const history = await loadHistory(fs, historyPath(env.homedir));
   if (history.error) console.error(`[warn] ${history.error}`);
 
+  const suppressions = await loadAuditSuppressions(fs, auditSuppressionsPath(env.homedir));
+  if (suppressions.error) console.error(`[warn] ${suppressions.error}`);
+
   const report = await buildAuditReport(loaded.index.skills, {
     full: options.full,
     readText: (path) => fs.readTextFile(path),
     similarityGroups: similarity.highConfidence,
     history: history.entries,
+    suppressions: suppressions.entries,
   });
 
   if (options.json) {

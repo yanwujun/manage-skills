@@ -73,6 +73,9 @@ export async function readTextForDisplay(path: string): Promise<string> {
   return `${preview.text}\n\n[文件共 ${humanSize(preview.size)}，仅显示前 2 MB。完整内容请用外部编辑器打开。]`;
 }
 export const statPath = (path: string): Promise<FileStat | null> => invoke('stat', { path });
+/** 在系统文件管理器中打开文件所在目录（仅限已授权读取路径）。 */
+export const revealInFolder = (path: string): Promise<void> =>
+  invoke('reveal_in_folder', { path });
 export const listWslDistros = (): Promise<WslDistro[]> => invoke('list_wsl_distros');
 export const writeTextFileAtomic = (path: string, content: string): Promise<void> =>
   invoke('write_text_file_atomic', { path, content });

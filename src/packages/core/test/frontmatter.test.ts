@@ -42,6 +42,20 @@ describe('parseSkillFile', () => {
     const parsed = parseSkillFile('# 没有 frontmatter 的技能\n正文');
     expect(parsed.status).toBe('invalid');
     expect(parsed.error).toBe('frontmatter 缺失');
+    expect(parsed.errorKind).toBe('frontmatter-missing');
+  });
+
+  it('NUL 填充标记为损坏', () => {
+    const parsed = parseSkillFile(`\u0000\u0000\u0000`);
+    expect(parsed.status).toBe('invalid');
+    expect(parsed.errorKind).toBe('nul');
+    expect(parsed.error).toContain('NUL');
+  });
+
+  it('空白文件标记为空', () => {
+    const parsed = parseSkillFile('   \n\t\n');
+    expect(parsed.status).toBe('invalid');
+    expect(parsed.errorKind).toBe('empty');
   });
 
   it('缺少可选字段仍然有效', () => {

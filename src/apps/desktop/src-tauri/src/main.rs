@@ -495,6 +495,44 @@ fn stat(path: String, state: State<AppState>) -> Result<Option<FileStat>, String
 }
 
 #[tauri::command]
+fn reveal_in_folder(path: String, state: State<AppState>) -> Result<(), String> {
+    authorize_read(&state, &path)?;
+    let target = Path::new(&path);
+    let folder = if target.is_dir() {
+        target.to_path_buf()
+    } else {
+        target
+            .parent()
+            .map(|parent| parent.to_path_buf())
+            .ok_or_else(|| format!("无法定位所在目录：{path}"))?
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer")
+            .arg(&folder)
+            .spawn()
+            .map_err(|error| format!("打开文件夹失败：{error}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn()
+            .map_err(|error| format!("打开文件夹失败：{error}"))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&folder)
+            .spawn()
+            .map_err(|error| format!("打开文件夹失败：{error}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn list_wsl_distros() -> Vec<WslDistro> {
     let mut result = Vec::new();
     if let Ok(entries) = fs::read_dir("\\\\wsl$") {
@@ -905,6 +943,7 @@ fn main() {
             read_text_file,
             read_text_file_preview,
             stat,
+            reveal_in_folder,
             list_wsl_distros,
             write_text_file_atomic,
             create_dir,
