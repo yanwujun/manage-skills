@@ -29,16 +29,17 @@ Get-Content "$env:USERPROFILE\manage-skills-updater.key.pub"
 
 ## 发布新版本
 
-1. 同步修改两处版本号（必须一致，CI 会校验）：
+1. 新增发布说明 `docs/release-notes/v<version>.md`（文件名必须与即将推送的标签一致，工作流会校验并将内容同步到 Release 正文）。
+2. 同步修改两处版本号（必须一致，CI 会校验）：
    - `src/apps/desktop/src-tauri/Cargo.toml` 的 `[package] version`
    - `src/apps/desktop/src-tauri/tauri.conf.json` 的 `version`
-2. 本地校验：
+3. 本地校验：
 
    ```powershell
    npm run check:desktop-version
    ```
 
-3. 提交并打标签推送：
+4. 提交并打标签推送：
 
    ```powershell
    git add -A
@@ -47,11 +48,12 @@ Get-Content "$env:USERPROFILE\manage-skills-updater.key.pub"
    git push origin main --tags
    ```
 
-4. 在 GitHub Actions 查看 `release` 工作流；成功后对应 Release 的 Assets 应包含：
+5. 在 GitHub Actions 查看 `release` 工作流；成功后对应 Release 的 Assets 应包含：
    - `manage-skills_<version>_x64-setup.exe`：NSIS 安装包（同时是更新包）
    - `manage-skills_<version>_x64-setup.exe.sig`：更新包签名
    - `latest.json`：更新清单（客户端检查入口）
-5. 打开应用「设置 → 软件更新 → 检查更新」验证发现新版本。
+   - Release 正文由工作流读取 `docs/release-notes/<tag>.md` 自动写入。
+6. 打开应用「设置 → 软件更新 → 检查更新」验证发现新版本。
 
 ## 首个版本
 
@@ -73,6 +75,7 @@ Get-Content "$env:USERPROFILE\manage-skills-updater.key.pub"
 | 检查更新提示「已是最新版本」但 GitHub 有新 Release | `latest.json` 未生成或不可公开访问；确认 Release 非 draft/prerelease 且包含 `latest.json` |
 | 提示「更新包签名校验失败」 | `tauri.conf.json` 公钥与 CI 使用的私钥不匹配；恢复配对或更换公钥后发布新版本 |
 | CI 在「Check desktop version consistency」失败 | `Cargo.toml` 与 `tauri.conf.json` 版本号不一致，同步后重新打标签 |
+| CI 在「Check release notes」失败 | 缺少与标签同名的 `docs/release-notes/<tag>.md`，补充发布说明后重新打标签 |
 | 下载很慢或失败 | 访问 GitHub 网络不稳定；重试，或后续改用镜像端点（当前未实现） |
 | 开发模式看不到检查按钮可用 | `tauri dev` 下更新被禁用，属预期行为 |
 
