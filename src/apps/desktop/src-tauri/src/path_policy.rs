@@ -374,17 +374,17 @@ impl Policy {
 
     /// 把每个授权根（及 `~/.manage-skills`）的真实路径也纳入授权集合。
     /// 用于符号链接/联接解析后的二次校验：根本身是链接时，真实位置同样视为授权。
+    /// 根目录可能尚未创建（如首次写入 `~/.manage-skills`），此时按已存在的最深祖先解析
+    /// 并拼回尾部，避免 8.3 短路径（如 `RUNNER~1`）与 canonicalize 长路径比较时被误拒。
     pub fn with_aliases(&self, canonicalize: &dyn Fn(&str) -> Option<String>) -> Policy {
         let mut roots = self.roots.clone();
         let mut manage_dirs = self.manage_dirs.clone();
         for root in &self.roots {
-            if let Some(real) = canonicalize(root) {
-                let real = normalize_str(&real);
-                if self.manage_dirs.iter().any(|dir| eq_ci(dir, root)) {
-                    push_unique(&mut manage_dirs, real.clone());
-                }
-                push_unique(&mut roots, real);
+            let real = resolve_path(root, canonicalize);
+            if self.manage_dirs.iter().any(|dir| eq_ci(dir, root)) {
+                push_unique(&mut manage_dirs, real.clone());
             }
+            push_unique(&mut roots, real);
         }
         let mut read_only_dirs = self.read_only_dirs.clone();
         for dir in &self.read_only_dirs {
@@ -681,6 +681,34 @@ mod tests {
         let resolved = resolve_path(target, &canon);
         assert_eq!(resolved, "D:\\dotfiles\\.claude\\skills\\demo\\SKILL.md");
         assert!(aliased.can_write(&resolved));
+    }
+
+    #[test]
+    fn short_temp_home_aliases_resolved_manage_dir_before_it_exists() {
+        // 模拟 GitHub Windows runner：HOME 为 8.3 短路径，canonicalize 只认已存在的祖先，
+        // `.manage-skills` 尚未创建，但解析目标路径时已按长路径拼出尾部。
+        let short_home = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\msk-copy-ok";
+        let long_home = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\msk-copy-ok";
+        let canon = |p: &str| {
+            if p.eq_ignore_ascii_case(short_home) {
+                Some(long_home.to_string())
+            } else {
+                None
+            }
+        };
+        let policy = Policy::new(short_home, &[]).with_aliases(&canon);
+        let short_target = format!("{short_home}\\.manage-skills\\target\\hub\\kept\\demo");
+        let resolved = resolve_path(&short_target, &canon);
+        assert_eq!(
+            resolved,
+            format!("{long_home}\\.manage-skills\\target\\hub\\kept\\demo")
+        );
+        assert!(policy.can_write_dir(&short_target));
+        assert!(policy.can_write_dir(&resolved));
+        assert!(policy.can_read(&resolve_path(
+            &format!("{short_home}\\.claude\\skills\\demo\\SKILL.md"),
+            &canon
+        )));
     }
 
     #[test]
