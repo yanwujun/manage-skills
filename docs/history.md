@@ -77,4 +77,4 @@ npx manage-skills history purge pdf-toolkit
 npx manage-skills history purge pdf-toolkit --yes
 ```
 
-共享快照（仍被其他技能历史或 `~/.manage-skills/evals/results` 引用）不会被删除。
+共享快照（仍被其他技能历史或 `~/.manage-skills/evals/results` 引用）不会被删除。评测结果优先读取 `from.hash` / `to.hash`（兼容旧的 `fromHash` / `toHash`）；若评测结果目录存在无法读取、JSON 损坏或超出遍历深度的文件，清理会保守跳过本次快照回收并提示不可读路径，避免误删仍被引用的快照。

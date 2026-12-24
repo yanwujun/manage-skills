@@ -208,7 +208,7 @@ CLI 需要 Node.js 20 及以上。桌面端与 CLI 共用 `~/.manage-skills/` �
 
 ![备份](images/manual/10-backup.png)
 
-- 列出 `~/.manage-skills/backups/` 下的所有备份，默认永久保留。
+- 列出 `~/.manage-skills/backups/` 下的同步时间戳备份（其他工具目录不展示、不清理），默认永久保留。
 - 「保留最近份数」默认 50；点「预览清理」先看将删除哪些，再二次确认删除。
 - 清理只删除 `~/.manage-skills/backups/` 内的子目录，越界路径会被后端拒绝。
 
@@ -300,7 +300,7 @@ npx manage-skills backup prune --keep 50             # 再删
 
 | 命令 | 作用 | 是否写盘 |
 | --- | --- | --- |
-| `scan` | 扫描全部 Agent 并更新索引 | 只写索引 |
+| `scan` | 扫描全部 Agent 并更新索引；`--prune-stale` 同时清理已失效记录 | 只写索引 |
 | `audit` | 输出漂移 / 重复 / 无效 / 冲突报告 | 否 |
 | `diff --hub <路径或URL>` | 与权威库对比，输出 md / JSON | 否 |
 | `classify set <技能> --category <分类>` | 设置分类，默认只写索引 | 可选 |

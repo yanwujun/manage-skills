@@ -228,7 +228,7 @@ export function groupHistoryByName(entries: HistoryEntry[]): Map<string, History
 export interface HistoryPurgePaths {
   historyPath: string;
   blobsDir: string;
-  /** 评测结果目录；存在时其 fromHash / toHash 也计入引用 */
+  /** 评测结果目录；存在时其引用的来源/目标快照也计入保留范围 */
   evalResultsDir?: string;
 }
 
@@ -236,45 +236,91 @@ export interface HistoryPurgeResult {
   removedEntries: number;
   removedBlobs: string[];
   keptBlobs: number;
+  /** 评测目录存在不可读/损坏文件时保守跳过全部 blob 回收 */
+  skippedBlobReclaim?: boolean;
+  /** 触发保守跳过时的不可读路径（供 CLI 提示） */
+  unreadableEvalFiles?: string[];
+}
+
+/**
+ * 从评测结果 JSON 提取快照 hash：优先真实结构 `from.hash` / `to.hash`，
+ * 兼容旧版顶层 `fromHash` / `toHash`，并兜底 `summary.from.hash` / `summary.to.hash`。
+ * 非对象返回 null（调用方按不可读保守处理）。
+ */
+export function extractEvalHashes(parsed: unknown): string[] | null {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const data = parsed as Record<string, unknown>;
+  const refs = new Set<string>();
+  const add = (value: unknown): void => {
+    if (typeof value === 'string' && value) refs.add(value);
+  };
+  const addSide = (side: unknown): void => {
+    if (typeof side !== 'object' || side === null) return;
+    add((side as Record<string, unknown>)['hash']);
+  };
+  addSide(data['from']);
+  addSide(data['to']);
+  add(data['fromHash']);
+  add(data['toHash']);
+  const summary = data['summary'];
+  if (typeof summary === 'object' && summary !== null) {
+    addSide((summary as Record<string, unknown>)['from']);
+    addSide((summary as Record<string, unknown>)['to']);
+  }
+  return [...refs];
+}
+
+interface EvalRefCollection {
+  refs: Set<string>;
+  unreadable: string[];
 }
 
 async function collectEvalRefs(
   fs: FileSystemReader,
   dir: string,
   depth = 0,
-): Promise<Set<string>> {
+): Promise<EvalRefCollection> {
   const refs = new Set<string>();
-  if (depth > 4) return refs;
+  const unreadable: string[] = [];
+  if (depth > 4) {
+    unreadable.push(dir);
+    return { refs, unreadable };
+  }
   let entries;
   try {
     entries = await fs.readDir(dir);
-  } catch {
-    return refs;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') unreadable.push(dir);
+    return { refs, unreadable };
   }
   for (const entry of entries) {
     const child = joinPath(dir, entry.name);
     if (entry.isDirectory) {
-      for (const ref of await collectEvalRefs(fs, child, depth + 1)) refs.add(ref);
+      const nested = await collectEvalRefs(fs, child, depth + 1);
+      for (const ref of nested.refs) refs.add(ref);
+      unreadable.push(...nested.unreadable);
       continue;
     }
     if (!entry.isFile || !entry.name.endsWith('.json')) continue;
     try {
       const parsed: unknown = JSON.parse(await fs.readTextFile(child));
-      if (typeof parsed !== 'object' || parsed === null) continue;
-      const data = parsed as Record<string, unknown>;
-      for (const key of ['fromHash', 'toHash']) {
-        const value = data[key];
-        if (typeof value === 'string' && value) refs.add(value);
+      const hashes = extractEvalHashes(parsed);
+      if (!hashes) {
+        unreadable.push(child);
+        continue;
       }
+      for (const ref of hashes) refs.add(ref);
     } catch {
-      // 损坏的结果文件不阻断回收
+      unreadable.push(child);
     }
   }
-  return refs;
+  return { refs, unreadable };
 }
 
 /**
  * 清理指定技能（名称或路径）的历史，并回收不再被任何历史或评测结果引用的快照。
+ * 评测结果目录出现不可读/损坏文件时保守跳过全部 blob 回收，避免误删仍被引用的快照。
  */
 export async function purgeSkillHistory(
   fs: FileSystem,
@@ -291,13 +337,27 @@ export async function purgeSkillHistory(
   if (removedEntries > 0) await saveHistory(fs, paths.historyPath, kept);
 
   const referenced = new Set(kept.map((entry) => entry.hash));
+  let unreadableEvalFiles: string[] = [];
   if (paths.evalResultsDir) {
-    for (const ref of await collectEvalRefs(fs, paths.evalResultsDir)) referenced.add(ref);
+    const collected = await collectEvalRefs(fs, paths.evalResultsDir);
+    for (const ref of collected.refs) referenced.add(ref);
+    unreadableEvalFiles = collected.unreadable;
+  }
+
+  const blobHashes = await listBlobHashes(fs, paths.blobsDir);
+  if (unreadableEvalFiles.length > 0) {
+    return {
+      removedEntries,
+      removedBlobs: [],
+      keptBlobs: blobHashes.length,
+      skippedBlobReclaim: true,
+      unreadableEvalFiles,
+    };
   }
 
   const removedBlobs: string[] = [];
   let keptBlobs = 0;
-  for (const hash of await listBlobHashes(fs, paths.blobsDir)) {
+  for (const hash of blobHashes) {
     if (referenced.has(hash)) {
       keptBlobs += 1;
       continue;

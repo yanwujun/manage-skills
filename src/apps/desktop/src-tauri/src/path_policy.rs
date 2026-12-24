@@ -154,6 +154,8 @@ pub struct Policy {
     manage_dirs: Vec<String>,
     /// 仅允许读取的单个文件（如 `~/.claude.json`，Claude MCP 配置位于主目录根下）
     read_files: Vec<String>,
+    /// 只读目录（如 `~/.manage-skills/cache/sources`）：普通写入/删除一律拒绝
+    read_only_dirs: Vec<String>,
 }
 
 /// 主目录根下、需要只读访问的单文件（相对主目录）。
@@ -170,10 +172,12 @@ impl Policy {
             push_unique(&mut roots, normalize_str(root));
         }
         let read_files = READ_ONLY_HOME_FILES.iter().map(|name| join(&home, name)).collect();
+        let source_cache = join(&join(&manage, "cache"), "sources");
         Policy {
             roots,
             manage_dirs: vec![manage],
             read_files,
+            read_only_dirs: vec![source_cache],
         }
     }
 
@@ -191,9 +195,13 @@ impl Policy {
         self.manage_dirs.iter().any(|dir| is_under(&normalized, dir))
     }
 
-    /// 文件写/删授权：`~/.manage-skills` 内任意文件，或读授权范围内名为 `SKILL.md` 的文件。
+    /// 文件写/删授权：`~/.manage-skills` 内任意文件，或读授权范围内名为 `SKILL.md` 的文件；
+    /// `cache/sources` 等只读目录永远拒绝写入/删除。
     pub fn can_write(&self, path: &str) -> bool {
         let normalized = normalize_str(path);
+        if self.read_only_dirs.iter().any(|dir| is_under(&normalized, dir)) {
+            return false;
+        }
         self.can_write_dir(&normalized)
             || (self.can_read(&normalized) && eq_ci(file_name(&normalized), SKILL_FILE))
     }
@@ -212,10 +220,21 @@ impl Policy {
                 push_unique(&mut roots, real);
             }
         }
+        let mut read_only_dirs = self.read_only_dirs.clone();
+        for dir in &self.read_only_dirs {
+            if let Some(real) = canonicalize(dir) {
+                push_unique(&mut read_only_dirs, normalize_str(&real));
+            }
+        }
+        for manage in &manage_dirs {
+            let source_cache = join(&join(manage, "cache"), "sources");
+            push_unique(&mut read_only_dirs, source_cache);
+        }
         Policy {
             roots,
             manage_dirs,
             read_files: self.read_files.clone(),
+            read_only_dirs,
         }
     }
 }
@@ -358,6 +377,30 @@ mod tests {
         assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\index.json"));
         assert!(policy.can_write_dir("C:\\Users\\dev\\.manage-skills\\backups\\2026"));
         assert!(!policy.can_write_dir("C:\\Users\\dev\\.claude\\skills"));
+    }
+
+    #[test]
+    fn source_cache_is_read_only_but_clone_dirs_are_allowed() {
+        let policy = Policy::new(HOME, &[]);
+        let source = "C:\\Users\\dev\\.manage-skills\\cache\\sources\\src-a\\demo\\SKILL.md";
+        assert!(policy.can_read(source));
+        assert!(!policy.can_write(source));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\cache\\sources\\src-a\\scripts\\run.sh"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\cache\\sources"));
+        // clone/pull 的目录创建走 authorize_source_cache（can_write_dir），仍被允许
+        assert!(policy.can_write_dir("C:\\Users\\dev\\.manage-skills\\cache\\sources\\src-a"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24\\x\\SKILL.md"));
+
+        let canon = |p: &str| {
+            if p.eq_ignore_ascii_case("C:\\Users\\dev\\.manage-skills") {
+                Some("D:\\real\\.manage-skills".to_string())
+            } else {
+                None
+            }
+        };
+        let aliased = policy.with_aliases(&canon);
+        assert!(!aliased.can_write("D:\\real\\.manage-skills\\cache\\sources\\src-a\\SKILL.md"));
+        assert!(aliased.can_write("D:\\real\\.manage-skills\\index.json"));
     }
 
     #[test]

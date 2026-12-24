@@ -18,7 +18,12 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { effectiveTags, type SimilarityGroup, type SkillRecord } from '@manage-skills/core';
+import {
+  effectiveTags,
+  syncRecordExclusionReason,
+  type SimilarityGroup,
+  type SkillRecord,
+} from '@manage-skills/core';
 import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import { EmptyState } from '../../components/EmptyState';
 import { useDataStore, useUiStore } from '../../store';
@@ -60,15 +65,20 @@ export function SimilarView() {
     b: string;
   } | null>(null);
 
-  const recordsByPath = useMemo(
-    () => new Map(skills.map((record) => [record.path, record])),
+  const eligibleSkills = useMemo(
+    () => skills.filter((record) => !syncRecordExclusionReason(record)),
     [skills],
+  );
+
+  const recordsByPath = useMemo(
+    () => new Map(eligibleSkills.map((record) => [record.path, record])),
+    [eligibleSkills],
   );
 
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
-      if (skills.length < 2) {
+      if (eligibleSkills.length < 2) {
         setGroups([]);
         setSemanticGroups([]);
         return;
@@ -77,7 +87,7 @@ export function SimilarView() {
       setError('');
       try {
         const contents: Record<string, string> = {};
-        for (const record of skills) {
+        for (const record of eligibleSkills) {
           try {
             contents[record.path] = await readTextFile(record.path);
           } catch {
@@ -87,12 +97,12 @@ export function SimilarView() {
         let vector: DesktopVectors | null = null;
         let nextVectorError = '';
         try {
-          vector = await computeDesktopVectors(skills);
+          vector = await computeDesktopVectors(eligibleSkills);
         } catch (err) {
           nextVectorError = err instanceof Error ? err.message : String(err);
         }
         const result = await runSimilarityInWorker({
-          records: skills,
+          records: eligibleSkills,
           contents,
           showThreshold: threshold,
           ignoredPairs,
@@ -126,7 +136,7 @@ export function SimilarView() {
     return () => {
       cancelled = true;
     };
-  }, [skills, threshold, ignoredPairs]);
+  }, [eligibleSkills, threshold, ignoredPairs]);
 
   const visibleGroups = useMemo(
     () => filterGroupsByTags(groups, recordsByPath, selectedTags),
@@ -147,6 +157,10 @@ export function SimilarView() {
    * 此处只修改内存中的意图，尚未写入磁盘。
    */
   const handleQueueKeep = (group: SimilarityGroup, record: SkillRecord) => {
+    if (syncRecordExclusionReason(record)) {
+      setNotice('该技能不可同步（只读来源、未审或已失效），未加入队列。');
+      return;
+    }
     const name = recordName(record);
     setSelection(name, record.path);
     let archived = 0;
@@ -199,7 +213,7 @@ export function SimilarView() {
       </Stack>
 
       <TagPanel
-        skills={skills}
+        skills={eligibleSkills}
         selectedTags={selectedTags}
         onToggleTag={toggleTag}
         onClearTags={() => setSelectedTags([])}

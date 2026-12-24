@@ -10,7 +10,7 @@
 - **审计汇总**：按 drift / dup / invalid / name-path-conflict / version-drift / unversioned 六类分组，错误、警告、信息级用不同颜色区分；类别卡片等高等、可键盘操作，点击跳转到技能列表并按路径聚焦，状态筛选自动选中该类别；分组标题右侧提供「在技能列表查看」，逐条可「忽略 / 复制处理建议 / 打开所在文件夹」。全部为 0 时显示「未发现审计问题」空状态。不写入任何技能文件。
 - **版本历史**：技能详情抽屉中的「版本历史」展示时间线与相邻两版双栏对比；升号仍由 CLI `version bump` 完成。
 - **同步工作区**：队列展示 → 预演确认 → 逐条备份与原子写入 → 结果页与一键复制恢复命令。队列为空时显示空状态，可直接跳转到「同名冲突」或「相似组」。
-- **备份管理**：列出 `~/.manage-skills/backups/` 下的备份，按保留份数预览并二次确认删除；默认保留最近 50 份。
+- **备份管理**：仅列出 `~/.manage-skills/backups/` 下符合同步时间戳命名的备份（`promote-*`、`prune-*` 等其他目录不展示也不参与清理计数），按保留份数预览并二次确认删除；默认保留最近 50 份。
 - **差异报告**：选择本地 hub 目录运行 hub-and-spoke 对比，查看仅在 hub / 仅在 agent / 同名不同内容三类结果，并导出 markdown 或 JSON 到 `~/.manage-skills/reports/`；远程 git hub 请使用 CLI `diff`。
 - **中文译文**：读取 `~/.manage-skills/translations.json`，卡片与详情优先显示中文名称/描述；技能内容变化后旧译文自动回退原文。译文导入通过 CLI `translate import`，见 [docs/translate.md](./translate.md)。
 
@@ -66,7 +66,9 @@
 - 默认仅读取已授权的 Agent 技能目录及 `~/.manage-skills/` 索引与备份目录。
 - 未授权路径的读取请求会被 Tauri 后端白名单拒绝；可在「设置 → 已授权扫描根」中显式授权额外目录。
 - 本地 hub 目录通过原生对话框选择后，仅本次会话获得只读授权，不加入扫描根。
-- 写操作仅限四类：同步执行（写前自动备份到 `~/.manage-skills/backups/<timestamp>/`）、备份清理（只允许删除 `~/.manage-skills/backups/` 内的子目录，需预览与二次确认）、差异报告导出（只写入 `~/.manage-skills/reports/`）、审计忽略项（只写入 `~/.manage-skills/audit-suppressions.json`）。
+- 写操作仅限四类：同步执行（写前自动备份到 `~/.manage-skills/backups/<timestamp>/`）、备份清理（只允许删除 `~/.manage-skills/backups/` 内的同步时间戳子目录，需预览与二次确认）、差异报告导出（只写入 `~/.manage-skills/reports/`）、审计忽略项（只写入 `~/.manage-skills/audit-suppressions.json`）。
+- `~/.manage-skills/cache/sources/` 源仓库缓存为只读，桌面端拒绝向其中写入文件；拉取/克隆到其他目录不受影响。
+- 同名冲突、相似组与同步队列统一排除已失效（stale）、来源仓库缓存（`origin: source`）与未审阅（`unreviewed`）的技能，不作为可选来源。
 
 ## 本机向量模型与 CSP
 

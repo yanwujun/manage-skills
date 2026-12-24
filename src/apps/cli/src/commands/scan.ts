@@ -30,6 +30,7 @@ import {
 export interface ScanOptions {
   cwd?: string;
   json?: boolean;
+  pruneStale?: boolean;
 }
 
 export async function runScan(options: ScanOptions): Promise<number> {
@@ -108,7 +109,14 @@ export async function runScan(options: ScanOptions): Promise<number> {
     if (stillConfigured) records.push(record);
   }
 
-  const index = mergeScan(loaded.index, records);
+  const merged = mergeScan(loaded.index, records);
+  let index = merged;
+  let stalePruned = 0;
+  if (options.pruneStale) {
+    const skills = merged.skills.filter((record) => !record.stale);
+    stalePruned = merged.skills.length - skills.length;
+    if (stalePruned > 0) index = { ...merged, skills };
+  }
   await saveIndex(fs, idxPath, index);
 
   const histPath = historyPath(env.homedir);
@@ -134,6 +142,7 @@ export async function runScan(options: ScanOptions): Promise<number> {
     skills: records.length,
     invalid: records.filter((record) => record.status === 'invalid').length,
     stale: index.skills.filter((record) => record.stale).length,
+    stalePruned,
     historyAdded: persisted.added.length,
     versionDrift,
     elapsedMs: Date.now() - startedAt,
@@ -146,7 +155,8 @@ export async function runScan(options: ScanOptions): Promise<number> {
   } else {
     console.log(
       `实例 ${summary.instances} · 技能 ${summary.skills} · 无效 ${summary.invalid} · ` +
-        `过期 ${summary.stale} · 新增历史 ${summary.historyAdded} · 版本未升 ${summary.versionDrift} · ` +
+        `过期 ${summary.stale}${stalePruned > 0 ? `（已清理 ${stalePruned}）` : ''} · ` +
+        `新增历史 ${summary.historyAdded} · 版本未升 ${summary.versionDrift} · ` +
         `耗时 ${(summary.elapsedMs / 1000).toFixed(1)}s`,
     );
     console.log(`索引：${summary.index}`);

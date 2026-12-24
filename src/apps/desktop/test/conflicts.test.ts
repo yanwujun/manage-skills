@@ -54,6 +54,21 @@ describe('buildConflicts', () => {
     expect(groups).toHaveLength(0);
   });
 
+  it('只读来源与未审记录不参与冲突', () => {
+    expect(
+      buildConflicts([
+        record({ path: 'C:\\a\\foo\\SKILL.md', hash: 'h1' }),
+        record({ path: 'C:\\b\\foo\\SKILL.md', hash: 'h2', origin: 'source' }),
+      ]),
+    ).toHaveLength(0);
+    expect(
+      buildConflicts([
+        record({ path: 'C:\\a\\foo\\SKILL.md', hash: 'h1' }),
+        record({ path: 'C:\\b\\foo\\SKILL.md', hash: 'h2', unreviewed: true }),
+      ]),
+    ).toHaveLength(0);
+  });
+
   it('跨 Agent 同名不同内容不进入冲突', () => {
     const groups = buildConflicts([
       record({ path: 'C:\\a\\foo\\SKILL.md', agent: 'claude-code', hash: 'h1' }),

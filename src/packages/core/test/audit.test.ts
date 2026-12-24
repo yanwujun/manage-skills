@@ -93,6 +93,19 @@ describe('dup 检测', () => {
 });
 
 describe('invalid 检测', () => {
+  it('stale 记录不参与审计', async () => {
+    const report = await buildAuditReport([
+      record({
+        status: 'invalid',
+        error: 'frontmatter 缺失',
+        errorKind: 'frontmatter-missing',
+        stale: true,
+      }),
+    ]);
+    expect(report.counts.invalid).toBe(0);
+    expect(report.findings).toEqual([]);
+  });
+
   it('解析失败的技能产出 invalid', async () => {
     const report = await buildAuditReport([
       record({ status: 'invalid', error: 'frontmatter 缺失', errorKind: 'frontmatter-missing' }),

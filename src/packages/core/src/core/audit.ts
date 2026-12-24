@@ -9,6 +9,7 @@ import type {
 import type { SimilarityGroup } from './similarity.js';
 import type { HistoryEntry, SkillErrorKind, SkillRecord } from '../types/index.js';
 import { findVersionDrifts } from './history.js';
+import { isActiveRecord } from './records.js';
 import {
   filterSuppressedFindings,
   type AuditSuppressionEntry,
@@ -299,7 +300,7 @@ export async function buildAuditReport(
   records: SkillRecord[],
   options: AuditBuildOptions = {},
 ): Promise<AuditReport> {
-  const auditable = records.filter((record) => !record.generated);
+  const auditable = records.filter((record) => !record.generated && isActiveRecord(record));
   const findings = filterSuppressedFindings(
     [
       ...(await detectDrift(auditable, options)),

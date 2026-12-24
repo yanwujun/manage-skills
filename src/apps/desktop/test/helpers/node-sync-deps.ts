@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { SyncFsDeps } from '../../src/features/sync/execute';
 
@@ -13,8 +13,13 @@ export function createNodeDeps(manageSkillsDir: string): SyncFsDeps {
     },
     async statPath(path: string) {
       try {
-        const info = await stat(path);
-        return { size: info.size, mtimeMs: info.mtimeMs };
+        const info = await lstat(path);
+        return {
+          size: info.size,
+          mtimeMs: info.mtimeMs,
+          isFile: info.isFile(),
+          isSymbolicLink: info.isSymbolicLink(),
+        };
       } catch {
         return null;
       }
@@ -33,6 +38,21 @@ export function createNodeDeps(manageSkillsDir: string): SyncFsDeps {
     async writeFileAtomicBytes(path: string, content: Uint8Array) {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, content);
+    },
+    async writeTextFileExclusive(path: string, content: string) {
+      await mkdir(dirname(path), { recursive: true });
+      try {
+        const handle = await open(path, 'wx');
+        try {
+          await handle.writeFile(content, 'utf8');
+        } finally {
+          await handle.close();
+        }
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw error;
+      }
     },
     async removeFile(path: string) {
       await rm(path, { force: true });

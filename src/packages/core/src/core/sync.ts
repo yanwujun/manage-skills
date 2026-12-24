@@ -46,12 +46,13 @@ export interface SyncPlan {
   direction: SyncDirection;
   items: SyncPlanItem[];
   counts: SyncPlanCounts;
-  /** 因只读来源、未审、非法名称或编码无效被排除的技能 */
+  /** 因只读来源、未审、已失效、非法名称或编码无效被排除的技能 */
   excluded?: {
     source: number;
     unreviewed: number;
     invalid?: number;
     encoding?: number;
+    stale?: number;
     names: string[];
   };
 }
@@ -83,6 +84,19 @@ export function assertSyncableResource(type: string): asserts type is SyncResour
 
 function skillNameOf(record: SkillRecord): string {
   return record.frontmatter.name ?? record.relativePath.replace(/\/SKILL\.md$/i, '');
+}
+
+export type SyncRecordExclusionReason = 'invalid-name' | 'stale' | 'source' | 'unreviewed';
+
+/** 统一同步资格判定：非法名称、已失效、只读来源与未审技能不得进入同步。 */
+export function syncRecordExclusionReason(
+  record: SkillRecord,
+): SyncRecordExclusionReason | null {
+  if (!isSafeSkillName(skillNameOf(record))) return 'invalid-name';
+  if (record.stale) return 'stale';
+  if (record.origin === 'source') return 'source';
+  if (record.unreviewed) return 'unreviewed';
+  return null;
 }
 
 function emptyCounts(): SyncPlanCounts {
@@ -137,12 +151,14 @@ export async function buildSyncPlan(
     unreviewed: number;
     invalid: number;
     encoding: number;
+    stale: number;
     names: string[];
   } = {
     source: 0,
     unreviewed: 0,
     invalid: 0,
     encoding: 0,
+    stale: 0,
     names: [],
   };
   for (const invalid of hub.invalid) {
@@ -160,28 +176,25 @@ export async function buildSyncPlan(
   }
   const eligibleRecords = spokeRecords.filter((record) => {
     const name = skillNameOf(record);
-    if (!isSafeSkillName(name)) {
+    const reason = syncRecordExclusionReason(record);
+    if (!reason) return true;
+    if (reason === 'invalid-name') {
       excluded.invalid += 1;
       excluded.names.push(name);
       return false;
     }
-    if (record.origin === 'source') {
-      excluded.source += 1;
+    if (reason === 'stale') {
+      excluded.stale += 1;
       excluded.names.push(name);
-      const list = excludedByName.get(name);
-      if (list) list.push(record);
-      else excludedByName.set(name, [record]);
       return false;
     }
-    if (record.unreviewed) {
-      excluded.unreviewed += 1;
-      excluded.names.push(name);
-      const list = excludedByName.get(name);
-      if (list) list.push(record);
-      else excludedByName.set(name, [record]);
-      return false;
-    }
-    return true;
+    if (reason === 'source') excluded.source += 1;
+    else excluded.unreviewed += 1;
+    excluded.names.push(name);
+    const list = excludedByName.get(name);
+    if (list) list.push(record);
+    else excludedByName.set(name, [record]);
+    return false;
   });
 
   const spokesByName = new Map<string, SkillRecord[]>();
@@ -336,13 +349,18 @@ export async function buildSyncPlan(
     direction,
     items,
     counts,
-    ...(excluded.source || excluded.unreviewed || excluded.invalid || excluded.encoding
+    ...(excluded.source ||
+    excluded.unreviewed ||
+    excluded.invalid ||
+    excluded.encoding ||
+    excluded.stale
       ? {
           excluded: {
             source: excluded.source,
             unreviewed: excluded.unreviewed,
             ...(excluded.invalid ? { invalid: excluded.invalid } : {}),
             ...(excluded.encoding ? { encoding: excluded.encoding } : {}),
+            ...(excluded.stale ? { stale: excluded.stale } : {}),
             names: excluded.names,
           },
         }
@@ -367,11 +385,13 @@ export function previewSyncPlan(plan: SyncPlan): SyncPreview {
     (plan.excluded.source ||
       plan.excluded.unreviewed ||
       plan.excluded.invalid ||
-      plan.excluded.encoding)
+      plan.excluded.encoding ||
+      plan.excluded.stale)
   ) {
     const parts: string[] = [];
     if (plan.excluded.source) parts.push(`源仓库技能 ${plan.excluded.source} 个`);
     if (plan.excluded.unreviewed) parts.push(`未审技能 ${plan.excluded.unreviewed} 个`);
+    if (plan.excluded.stale) parts.push(`已失效技能 ${plan.excluded.stale} 个`);
     if (plan.excluded.invalid) parts.push(`非法名称技能 ${plan.excluded.invalid} 个`);
     if (plan.excluded.encoding) parts.push(`编码无效技能 ${plan.excluded.encoding} 个`);
     const names = plan.excluded.names.slice(0, 10).join('、');

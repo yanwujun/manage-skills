@@ -1,4 +1,5 @@
 import { parseSkillFile } from './frontmatter.js';
+import { filterActiveRecords } from './records.js';
 import { sha256Hex } from '../utils/sha256.js';
 import { isValidUtf8, utf8Decode } from '../utils/encoding.js';
 import { joinPath, baseName } from '../utils/path.js';
@@ -151,7 +152,7 @@ export async function buildHubDiff(
   }
 
   const spokesByName = new Map<string, SkillRecord[]>();
-  for (const record of spokeRecords) {
+  for (const record of filterActiveRecords(spokeRecords)) {
     const name = skillNameOf(record);
     const list = spokesByName.get(name);
     if (list) list.push(record);

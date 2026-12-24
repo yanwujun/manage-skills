@@ -93,6 +93,19 @@ describe('scanHub', () => {
 });
 
 describe('buildHubDiff', () => {
+  it('stale 的 spoke 记录不产生差异', async () => {
+    const memory = createMemoryFs({
+      '/hub/alpha/SKILL.md': contentOf('alpha'),
+    });
+    const report = await buildHubDiff(memory.fs, '/hub', [
+      spoke('ghost', { stale: true }),
+      spoke('alpha'),
+    ]);
+    expect(report.onlyInSpoke).toEqual([]);
+    expect(report.onlyInHub).toEqual([]);
+    expect(report.drift).toEqual([]);
+  });
+
   it('产出三类差异', async () => {
     const memory = createMemoryFs({
       '/hub/alpha/SKILL.md': contentOf('alpha'),

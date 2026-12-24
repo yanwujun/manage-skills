@@ -80,6 +80,45 @@ export async function refreshIndex(
   return index;
 }
 
+export interface PruneStaleResult {
+  index: ManageSkillsIndex;
+  /** 本次移除的 stale 记录数 */
+  removed: number;
+}
+
+/**
+ * 显式清理索引中的 stale 记录；索引损坏或版本不认识时抛错且不写盘。
+ * 没有 stale 记录时不重写索引，保留原 generatedAt。
+ */
+export async function pruneStaleRecords(
+  fs: FileSystem,
+  path: string,
+  now: Date = new Date(),
+): Promise<PruneStaleResult> {
+  const loaded = await loadIndex(fs, path);
+  if (loaded.error) throw new Error(`${loaded.error}；已取消写入以保护原索引`);
+  if (!loaded.index) {
+    return {
+      index: {
+        schemaVersion: INDEX_SCHEMA_VERSION,
+        generatedAt: now.toISOString(),
+        skills: [],
+      },
+      removed: 0,
+    };
+  }
+  const skills = loaded.index.skills.filter((record) => !record.stale);
+  const removed = loaded.index.skills.length - skills.length;
+  if (removed === 0) return { index: loaded.index, removed: 0 };
+  const index: ManageSkillsIndex = {
+    ...loaded.index,
+    generatedAt: now.toISOString(),
+    skills,
+  };
+  await saveIndex(fs, path, index);
+  return { index, removed };
+}
+
 /**
  * 局部合并索引记录：只覆盖同路径条目，不把未出现的旧记录标 stale。
  * 用于源仓库确认、拉取与提升后刷新，避免影响本机 Agent 的扫描结果。

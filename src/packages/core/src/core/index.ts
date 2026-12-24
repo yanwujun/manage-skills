@@ -12,6 +12,7 @@ export * from './embedding/text.js';
 export * from './embedding/provider.js';
 export * from './embedding/remote.js';
 export * from './embedding/service.js';
+export * from './records.js';
 export * from './sync.js';
 export * from './sync-executor.js';
 export * from './link-mode.js';

@@ -1,4 +1,5 @@
 import { saveIndex } from '../storage/index-store.js';
+import { filterActiveRecords } from './records.js';
 import type { FileSystem } from '../utils/fs.js';
 import type { ManageSkillsIndex, SkillRecord, TagState } from '../types/index.js';
 
@@ -44,9 +45,10 @@ export function removeTags(record: SkillRecord, tags: string[]): SkillRecord {
 
 /** 按标签筛选（AND 语义）。 */
 export function filterByTags(records: SkillRecord[], tags: string[]): SkillRecord[] {
+  const active = filterActiveRecords(records);
   const required = tags.map(normalizeTag).filter(Boolean);
-  if (required.length === 0) return [...records];
-  return records.filter((record) => {
+  if (required.length === 0) return active;
+  return active.filter((record) => {
     const current = new Set(effectiveTags(record));
     return required.every((tag) => current.has(tag));
   });
@@ -60,7 +62,7 @@ export interface TagCount {
 /** 统计每个标签的技能数，按数量降序、名称升序。 */
 export function tagCounts(records: SkillRecord[]): TagCount[] {
   const counts = new Map<string, number>();
-  for (const record of records) {
+  for (const record of filterActiveRecords(records)) {
     for (const tag of effectiveTags(record)) {
       counts.set(tag, (counts.get(tag) ?? 0) + 1);
     }

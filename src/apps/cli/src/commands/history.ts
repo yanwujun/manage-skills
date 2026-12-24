@@ -195,6 +195,13 @@ async function runPurge(fs: ReturnType<typeof createNodeFs>, entries: HistoryEnt
     `已删除 ${result.removedEntries} 条历史，回收 ${result.removedBlobs.length} 个快照，` +
       `保留 ${result.keptBlobs} 个被引用的快照`,
   );
+  if (result.skippedBlobReclaim) {
+    console.warn(
+      `[warn] 评测结果目录存在不可读或损坏文件，已跳过全部快照回收：${
+        result.unreadableEvalFiles?.join('、') ?? ''
+      }`,
+    );
+  }
   return 0;
 }
 

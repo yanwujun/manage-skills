@@ -40,7 +40,8 @@ pull 的落点规则：
 - 回收新技能：按 hub 现有布局拼接目标：`root` 布局为 `<hub>/<技能名>/SKILL.md`，`skills/` 与 `kept/` 布局分别为 `<hub>/<layout>/<技能名>/SKILL.md`；
 - 只读 hub 仅限共享/缓存目录（`~/.agents/skills`、`~/.manage-skills/cache/sources`、`~/.manage-skills/cache/hub`），用户自有 hub 可正常 pull 写入；
 - 非法技能名（空、`.`、`..`、含 `/`、`\`、`:`、控制字符或首尾空白）会被排除并在预演中提示 `[排除] … 非法名称技能 N 个`；
-- hub 中 `SKILL.md` 非有效 UTF-8 的技能会被扫描标为无效并从计划排除，预演提示 `[排除] … 编码无效技能 N 个`。
+- hub 中 `SKILL.md` 非有效 UTF-8 的技能会被扫描标为无效并从计划排除，预演提示 `[排除] … 编码无效技能 N 个`；
+- 已失效（stale）、来源仓库缓存（`origin: source`）与未审阅（`unreviewed`）的记录不参与同步，预演提示 `[排除] … 已失效技能 N 个`；已失效记录不占用同名路径，仍允许重新创建。
 
 输出示例：
 
@@ -62,9 +63,11 @@ npx manage-skills sync apply --plan ~/.manage-skills/plans/plan-mwvtc4ed.json
 
 1. 校验来源与目标文件 hash 与计划快照一致，不一致的条目跳过；
 2. 对来源、目标路径做词法归一与真实路径校验：目标与来源必须位于授权目录内（CLI 为各 agent 实例根；pull 方向额外包含计划中的 `hubRoot`），目标不得位于只读 hub 之下、不得是符号链接；缺少 `lstat` / `realpath` 能力时直接拒绝执行；
-3. 通过独占创建 `~/.manage-skills/backups/.lock` 获取执行锁（内容包含获取时间 `acquiredAt` 与持有者 `owner`，CLI 传入 `cli:<pid>`），锁已存在时不写任何目标；结束或异常时在 `finally` 中释放本次锁；
-4. 把将被覆盖的文件按**原始字节**备份到 `~/.manage-skills/backups/<时间戳>/`（不经文本解码），每写入一条备份条目立即原子重写 `manifest.json`，避免中途失败导致清单与备份不一致；来源文件不是有效 UTF-8 时该条记为 `failed`，不写入乱码；
+3. 通过独占创建 `~/.manage-skills/backups/.lock` 获取执行锁（内容包含获取时间 `acquiredAt` 与持有者 `owner`，CLI 传入 `cli:<pid>`，桌面端共用同一把锁），锁已存在时不写任何目标；结束或异常时在 `finally` 中释放本次锁；
+4. 把将被覆盖的文件按**原始字节**备份到 `~/.manage-skills/backups/<时间戳>/`（不经文本解码），`manifest.json` 的每条备份记录包含原始字节的 sha256，每写入一条备份条目立即原子重写 `manifest.json`，避免中途失败导致清单与备份不一致；来源文件不是有效 UTF-8 时该条记为 `failed`，不写入乱码；
 5. 逐条按原始字节原子写入，单条失败（含读取/编码/写入异常）只记该条 `failed`，不影响其余条目。
+
+桌面端同步执行与 CLI 遵循同一套安全边界：执行前复核来源/目标 hash 与计划一致，发现被外部修改则跳过该条；拒绝符号链接、越界路径与只读源缓存；与 CLI 共用 `~/.manage-skills/backups/.lock` 执行锁。
 
 结果输出 created / updated / skipped / failed 及失败原因。
 

@@ -1,3 +1,4 @@
+import { isUnderPath, normalizePath, sha256Hex } from '@manage-skills/core';
 import {
   appPaths,
   copyFile,
@@ -7,6 +8,7 @@ import {
   statPath,
   writeFileAtomicBytes,
   writeTextFileAtomic,
+  writeTextFileExclusive,
 } from '../../api/fs';
 import type { SyncQueueItem } from './queue';
 
@@ -34,16 +36,25 @@ export interface BackupEntry {
   skillName: string;
   originalPath: string;
   backupPath: string;
+  hash: string;
+}
+
+export interface SyncFsStat {
+  size: number;
+  mtimeMs: number;
+  isFile?: boolean;
+  isSymbolicLink?: boolean;
 }
 
 export interface SyncFsDeps {
   getManageSkillsDir: () => Promise<string>;
   readFileBytes: (path: string) => Promise<Uint8Array>;
-  statPath: (path: string) => Promise<{ size: number; mtimeMs: number } | null>;
+  statPath: (path: string) => Promise<SyncFsStat | null>;
   createDir: (path: string) => Promise<void>;
   copyFile: (from: string, to: string) => Promise<void>;
   writeTextFileAtomic: (path: string, content: string) => Promise<void>;
   writeFileAtomicBytes: (path: string, content: Uint8Array) => Promise<void>;
+  writeTextFileExclusive: (path: string, content: string) => Promise<boolean>;
   removeFile: (path: string) => Promise<void>;
 }
 
@@ -53,11 +64,22 @@ const defaultDeps: SyncFsDeps = {
     return paths.manageSkillsDir;
   },
   readFileBytes,
-  statPath,
+  async statPath(path: string) {
+    const stat = await statPath(path);
+    return stat
+      ? {
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+          isFile: stat.isFile,
+          isSymbolicLink: stat.isSymlink,
+        }
+      : null;
+  },
   createDir,
   copyFile,
   writeTextFileAtomic,
   writeFileAtomicBytes,
+  writeTextFileExclusive,
   removeFile,
 };
 
@@ -82,9 +104,25 @@ function errorReason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function checkPaths(item: SyncQueueItem, manageSkillsDir: string): string | null {
+  const source = normalizePath(item.sourcePath);
+  const target = normalizePath(item.targetPath);
+  const sourceRoot = normalizePath(item.sourceRoot ?? '');
+  const targetRoot = normalizePath(item.targetRoot ?? '');
+  if (!sourceRoot) return '缺少来源根目录，拒绝执行';
+  if (!targetRoot) return '缺少目标根目录，拒绝执行';
+  if (!isUnderPath(source, sourceRoot)) return '来源路径不在来源根目录内，拒绝执行';
+  if (!isUnderPath(target, targetRoot)) return '目标路径不在目标根目录内，拒绝执行';
+  const sourceCache = normalizePath(joinPath(manageSkillsDir, 'cache', 'sources'));
+  if (isUnderPath(target, sourceCache)) return '目标位于只读源缓存，拒绝写入';
+  return null;
+}
+
 /**
  * 逐条执行同步队列。
- * - update：备份目标 → 增量写 manifest → 原子写入新内容；
+ * - 获取与 CLI 共用的 `backups/.lock` 独占锁，失败或异常时释放；
+ * - 每条执行前校验路径根、符号链接、来源/目标 hash 与只读源缓存；
+ * - update：备份目标 → 增量写 manifest（含 hash）→ 原子写入新内容；
  * - archive：备份目标 SKILL.md → 增量写 manifest → 才移除该 SKILL.md（不触碰父目录及附属文件）。
  * 每一步都先备份再变更；单条失败或中途中断不影响已写入的 manifest 与其它条目。
  */
@@ -93,82 +131,205 @@ export async function executeSyncQueue(
   onProgress: (done: number, total: number) => void,
   deps: SyncFsDeps = defaultDeps,
 ): Promise<SyncOutcome> {
+  if (typeof deps.writeTextFileExclusive !== 'function') {
+    throw new Error('文件系统缺少独占创建能力，拒绝执行同步（无法保证执行锁原子性）');
+  }
   const manageSkillsDir = await deps.getManageSkillsDir();
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupDir = joinPath(manageSkillsDir, 'backups', stamp);
-  const results: SyncItemResult[] = [];
-  const entries: BackupEntry[] = [];
+  const backupRoot = joinPath(manageSkillsDir, 'backups');
+  await deps.createDir(backupRoot);
+  const lockPath = joinPath(backupRoot, '.lock');
+  const acquired = await deps.writeTextFileExclusive(
+    lockPath,
+    JSON.stringify({ acquiredAt: new Date().toISOString(), owner: 'desktop' }),
+  );
+  if (!acquired) {
+    throw new Error('已有同步任务在执行（检测到锁文件）；如确认无任务，请删除 .lock 后重试');
+  }
 
-  const writeManifest = async () => {
-    const manifest = {
-      planId: `desktop-${stamp}`,
-      createdAt: new Date().toISOString(),
-      entries,
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupDir = joinPath(backupRoot, stamp);
+    const results: SyncItemResult[] = [];
+    const entries: BackupEntry[] = [];
+
+    const writeManifest = async () => {
+      const manifest = {
+        planId: `desktop-${stamp}`,
+        createdAt: new Date().toISOString(),
+        entries,
+      };
+      await deps.writeTextFileAtomic(
+        joinPath(backupDir, 'manifest.json'),
+        `${JSON.stringify(manifest, null, 2)}\n`,
+      );
     };
-    await deps.writeTextFileAtomic(
-      joinPath(backupDir, 'manifest.json'),
-      `${JSON.stringify(manifest, null, 2)}\n`,
-    );
-  };
 
-  const backupTarget = async (index: number, item: SyncQueueItem, action: BackupEntry['action']) => {
-    await deps.createDir(backupDir);
-    const backupPath = joinPath(backupDir, `${index}-${fileToken(item.targetInstance)}-${safeName(item.targetPath)}`);
-    await deps.copyFile(item.targetPath, backupPath);
-    entries.push({ action, skillName: item.skillName, originalPath: item.targetPath, backupPath });
-    await writeManifest();
-  };
+    const backupTarget = async (
+      index: number,
+      item: SyncQueueItem,
+      action: BackupEntry['action'],
+      content: Uint8Array,
+    ) => {
+      await deps.createDir(backupDir);
+      const backupPath = joinPath(
+        backupDir,
+        `${index}-${fileToken(item.targetInstance)}-${safeName(item.targetPath)}`,
+      );
+      await deps.writeFileAtomicBytes(backupPath, content);
+      entries.push({
+        action,
+        skillName: item.skillName,
+        originalPath: item.targetPath,
+        backupPath,
+        hash: sha256Hex(content),
+      });
+      await writeManifest();
+    };
 
-  for (const [index, item] of items.entries()) {
-    if (item.action === 'skip') {
-      results.push({ id: item.id, skillName: item.skillName, status: 'skipped' });
-      onProgress(index + 1, items.length);
-      continue;
-    }
+    for (const [index, item] of items.entries()) {
+      if (item.action === 'skip') {
+        results.push({ id: item.id, skillName: item.skillName, status: 'skipped' });
+        onProgress(index + 1, items.length);
+        continue;
+      }
 
-    try {
-      if (item.action === 'archive') {
-        const target = await deps.statPath(item.targetPath);
-        if (!target) {
-          results.push({ id: item.id, skillName: item.skillName, status: 'skipped', reason: '目标 SKILL.md 已不存在' });
+      try {
+        const pathError = checkPaths(item, manageSkillsDir);
+        if (pathError) {
+          results.push({
+            id: item.id,
+            skillName: item.skillName,
+            status: 'failed',
+            reason: pathError,
+          });
+        } else if (item.action === 'archive') {
+          const target = await deps.statPath(item.targetPath);
+          if (!target) {
+            results.push({
+              id: item.id,
+              skillName: item.skillName,
+              status: 'skipped',
+              reason: '目标 SKILL.md 已不存在',
+            });
+          } else if (target.isSymbolicLink) {
+            results.push({
+              id: item.id,
+              skillName: item.skillName,
+              status: 'failed',
+              reason: '目标是符号链接，拒绝覆盖',
+            });
+          } else if (target.isFile === false) {
+            results.push({
+              id: item.id,
+              skillName: item.skillName,
+              status: 'failed',
+              reason: '目标不是常规文件，拒绝覆盖',
+            });
+          } else {
+            const targetBytes = await deps.readFileBytes(item.targetPath);
+            const targetHash = sha256Hex(targetBytes);
+            if (item.targetHash && targetHash !== item.targetHash) {
+              results.push({
+                id: item.id,
+                skillName: item.skillName,
+                status: 'skipped',
+                reason: '目标文件在计划后被修改',
+              });
+            } else {
+              await backupTarget(index, item, 'archive', targetBytes);
+              await deps.removeFile(item.targetPath);
+              results.push({ id: item.id, skillName: item.skillName, status: 'archived' });
+            }
+          }
         } else {
-          await backupTarget(index, item, 'archive');
-          await deps.removeFile(item.targetPath);
-          results.push({ id: item.id, skillName: item.skillName, status: 'archived' });
+          const content = await deps.readFileBytes(item.sourcePath);
+          const sourceHash = sha256Hex(content);
+          if (sourceHash !== item.sourceHash) {
+            results.push({
+              id: item.id,
+              skillName: item.skillName,
+              status: 'skipped',
+              reason: '来源文件在计划后被修改',
+            });
+          } else {
+            const target = await deps.statPath(item.targetPath);
+            if (target?.isSymbolicLink) {
+              results.push({
+                id: item.id,
+                skillName: item.skillName,
+                status: 'failed',
+                reason: '目标是符号链接，拒绝覆盖',
+              });
+            } else if (target && target.isFile === false) {
+              results.push({
+                id: item.id,
+                skillName: item.skillName,
+                status: 'failed',
+                reason: '目标不是常规文件，拒绝覆盖',
+              });
+            } else {
+              const targetExists = Boolean(target);
+              if (targetExists) {
+                const targetBytes = await deps.readFileBytes(item.targetPath);
+                const targetHash = sha256Hex(targetBytes);
+                if (targetHash === sourceHash) {
+                  results.push({
+                    id: item.id,
+                    skillName: item.skillName,
+                    status: 'skipped',
+                    reason: '目标已是最新',
+                  });
+                  onProgress(index + 1, items.length);
+                  continue;
+                }
+                if (item.targetHash && targetHash !== item.targetHash) {
+                  results.push({
+                    id: item.id,
+                    skillName: item.skillName,
+                    status: 'skipped',
+                    reason: '目标文件在计划后被修改',
+                  });
+                  onProgress(index + 1, items.length);
+                  continue;
+                }
+                await backupTarget(index, item, 'update', targetBytes);
+              }
+              await deps.writeFileAtomicBytes(item.targetPath, content);
+              results.push({
+                id: item.id,
+                skillName: item.skillName,
+                status: targetExists ? 'updated' : 'created',
+              });
+            }
+          }
         }
-      } else {
-        const content = await deps.readFileBytes(item.sourcePath);
-        const target = await deps.statPath(item.targetPath);
-        if (target) {
-          await backupTarget(index, item, 'update');
-        }
-        await deps.writeFileAtomicBytes(item.targetPath, content);
+      } catch (error) {
         results.push({
           id: item.id,
           skillName: item.skillName,
-          status: target ? 'updated' : 'created',
+          status: 'failed',
+          reason: errorReason(error),
         });
       }
-    } catch (error) {
-      results.push({
-        id: item.id,
-        skillName: item.skillName,
-        status: 'failed',
-        reason: errorReason(error),
-      });
+      onProgress(index + 1, items.length);
     }
-    onProgress(index + 1, items.length);
-  }
 
-  return {
-    results,
-    backupDir,
-    summary: {
-      created: results.filter((r) => r.status === 'created').length,
-      updated: results.filter((r) => r.status === 'updated').length,
-      archived: results.filter((r) => r.status === 'archived').length,
-      skipped: results.filter((r) => r.status === 'skipped').length,
-      failed: results.filter((r) => r.status === 'failed').length,
-    },
-  };
+    return {
+      results,
+      backupDir,
+      summary: {
+        created: results.filter((r) => r.status === 'created').length,
+        updated: results.filter((r) => r.status === 'updated').length,
+        archived: results.filter((r) => r.status === 'archived').length,
+        skipped: results.filter((r) => r.status === 'skipped').length,
+        failed: results.filter((r) => r.status === 'failed').length,
+      },
+    };
+  } finally {
+    try {
+      await deps.removeFile(lockPath);
+    } catch {
+      // 释放锁失败不覆盖主流程错误
+    }
+  }
 }

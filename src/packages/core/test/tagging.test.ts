@@ -95,6 +95,21 @@ describe('筛选与计数', () => {
       { tag: 'pdf', count: 2 },
     ]);
   });
+
+  it('stale 记录不参与筛选与计数', () => {
+    const withStale = [
+      ...records,
+      record({
+        path: '/stale',
+        relativePath: 'stale',
+        stale: true,
+        tagState: { added: ['pdf', 'ghost'], removed: [] },
+      }),
+    ];
+    expect(filterByTags(withStale, ['pdf']).map((item) => item.path)).toEqual(['/a', '/b']);
+    expect(filterByTags(withStale, []).some((item) => item.path === '/stale')).toBe(false);
+    expect(tagCounts(withStale).some((item) => item.tag === 'ghost')).toBe(false);
+  });
 });
 
 describe('建议标签', () => {

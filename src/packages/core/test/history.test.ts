@@ -282,12 +282,17 @@ describe('purgeSkillHistory', () => {
     expect(loaded.entries.map((item) => item.name)).toEqual(['bar']);
   });
 
-  it('评测结果引用快照时不回收', async () => {
+  it('评测结果真实结构引用快照时不回收，但仍回收孤儿快照', async () => {
     const memory = createMemoryFs({
-      [`${RESULTS}/foo/run-1.json`]: JSON.stringify({ fromHash: 'h1', toHash: 'h2' }),
+      [`${RESULTS}/foo/run-1.json`]: JSON.stringify({
+        from: { hash: 'h1', version: '1.0.0', recordedAt: '2026-01-01T00:00:00.000Z' },
+        to: { hash: 'h2', version: '1.0.1', recordedAt: '2026-01-02T00:00:00.000Z' },
+        summary: { from: { hash: 'h1' }, to: { hash: 'h2' } },
+      }),
     });
     await writeBlob(memory.fs, BLOBS, 'h1', 'foo-v1');
     await writeBlob(memory.fs, BLOBS, 'h2', 'foo-v2');
+    await writeBlob(memory.fs, BLOBS, 'h3', 'orphan');
     await saveHistory(memory.fs, HISTORY, [entry({ hash: 'h1' }), entry({ hash: 'h2' })]);
 
     const result = await purgeSkillHistory(
@@ -297,8 +302,66 @@ describe('purgeSkillHistory', () => {
     );
 
     expect(result.removedEntries).toBe(2);
+    expect(result.removedBlobs).toEqual(['h3']);
+    expect(await hasBlob(memory.fs, BLOBS, 'h1')).toBe(true);
+    expect(await hasBlob(memory.fs, BLOBS, 'h2')).toBe(true);
+  });
+
+  it('兼容旧版 fromHash / toHash 评测结果字段', async () => {
+    const memory = createMemoryFs({
+      [`${RESULTS}/foo/legacy.json`]: JSON.stringify({ fromHash: 'h1', toHash: 'h2' }),
+    });
+    await writeBlob(memory.fs, BLOBS, 'h1', 'v1');
+    await writeBlob(memory.fs, BLOBS, 'h2', 'v2');
+    await saveHistory(memory.fs, HISTORY, [entry({ hash: 'h1' }), entry({ hash: 'h2' })]);
+
+    const result = await purgeSkillHistory(
+      memory.fs,
+      { historyPath: HISTORY, blobsDir: BLOBS, evalResultsDir: RESULTS },
+      'foo',
+    );
     expect(result.removedBlobs).toEqual([]);
     expect(await hasBlob(memory.fs, BLOBS, 'h1')).toBe(true);
     expect(await hasBlob(memory.fs, BLOBS, 'h2')).toBe(true);
+  });
+
+  it('评测结果损坏或非对象时保守跳过全部快照回收并报告文件', async () => {
+    const memory = createMemoryFs({
+      [`${RESULTS}/foo/broken.json`]: '{not json',
+      [`${RESULTS}/foo/array.json`]: '[1,2,3]',
+    });
+    await writeBlob(memory.fs, BLOBS, 'h1', 'v1');
+    await writeBlob(memory.fs, BLOBS, 'h2', 'orphan');
+    await saveHistory(memory.fs, HISTORY, [entry({ hash: 'h1' })]);
+
+    const result = await purgeSkillHistory(
+      memory.fs,
+      { historyPath: HISTORY, blobsDir: BLOBS, evalResultsDir: RESULTS },
+      'foo',
+    );
+
+    expect(result.removedEntries).toBe(1);
+    expect(result.removedBlobs).toEqual([]);
+    expect(result.keptBlobs).toBe(2);
+    expect(result.skippedBlobReclaim).toBe(true);
+    expect(result.unreadableEvalFiles).toEqual(
+      expect.arrayContaining([`${RESULTS}/foo/broken.json`, `${RESULTS}/foo/array.json`]),
+    );
+    expect(await hasBlob(memory.fs, BLOBS, 'h1')).toBe(true);
+    expect(await hasBlob(memory.fs, BLOBS, 'h2')).toBe(true);
+  });
+
+  it('extractEvalHashes 优先真实结构并兼容旧字段', async () => {
+    const { extractEvalHashes } = await import('../src/index.js');
+    expect(
+      extractEvalHashes({
+        from: { hash: 'a' },
+        to: { hash: 'b' },
+        summary: { from: { hash: 'c' }, to: { hash: 'd' } },
+      }),
+    ).toEqual(expect.arrayContaining(['a', 'b', 'c', 'd']));
+    expect(extractEvalHashes({ fromHash: 'old1', toHash: 'old2' })).toEqual(['old1', 'old2']);
+    expect(extractEvalHashes('bad')).toBeNull();
+    expect(extractEvalHashes([])).toBeNull();
   });
 });

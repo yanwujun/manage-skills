@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import type { SkillRecord } from '@manage-skills/core';
+import { sha256Hex, utf8Encode, type SkillRecord } from '@manage-skills/core';
 import { buildConflicts } from '../src/features/conflicts/conflicts';
 import { buildSyncQueue } from '../src/features/sync/queue';
 import { executeSyncQueue } from '../src/features/sync/execute';
@@ -20,13 +20,12 @@ describe('desktop end-to-end flow (isolated temp HOME)', () => {
         { id: 'claude-code' as const, instanceId: 'claude-code:extra', dir: join(fakeHome, '.claude-extra', 'skills', 'demo') },
       ];
 
+      const contents: string[] = [];
       for (const [idx, agent] of agents.entries()) {
         await mkdir(agent.dir, { recursive: true });
-        await writeFile(
-          join(agent.dir, 'SKILL.md'),
-          `---\nname: demo\ndescription: version ${idx}\n---\nbody ${idx}\n`,
-          'utf8',
-        );
+        const text = `---\nname: demo\ndescription: version ${idx}\n---\nbody ${idx}\n`;
+        contents.push(text);
+        await writeFile(join(agent.dir, 'SKILL.md'), text, 'utf8');
       }
 
       const skills: SkillRecord[] = agents.map((agent, idx) => ({
@@ -36,7 +35,7 @@ describe('desktop end-to-end flow (isolated temp HOME)', () => {
         root: dirname(agent.dir),
         path: join(agent.dir, 'SKILL.md'),
         relativePath: 'demo/SKILL.md',
-        hash: `h${idx}`,
+        hash: sha256Hex(utf8Encode(contents[idx]!)),
         size: 50,
         mtimeMs: 1000 + idx,
         frontmatter: { name: 'demo', description: `version ${idx}` },

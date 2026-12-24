@@ -89,6 +89,9 @@ export const writeTextFileAtomic = (path: string, content: string): Promise<void
   invoke('write_text_file_atomic', { path, content });
 export const writeFileAtomicBytes = (path: string, content: Uint8Array): Promise<void> =>
   invoke('write_file_atomic_bytes', { path, content: Array.from(content) });
+/** 独占创建文件：已存在返回 false 且不覆盖原内容（同步执行锁使用）。 */
+export const writeTextFileExclusive = (path: string, content: string): Promise<boolean> =>
+  invoke<boolean>('write_text_file_exclusive', { path, content });
 export const createDir = (path: string): Promise<void> => invoke('create_dir', { path });
 export const copyFile = (from: string, to: string): Promise<void> =>
   invoke('copy_file', { from, to });

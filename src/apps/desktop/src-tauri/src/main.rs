@@ -665,6 +665,32 @@ fn write_file_atomic_bytes(
 }
 
 #[tauri::command]
+fn write_text_file_exclusive(
+    path: String,
+    content: String,
+    state: State<AppState>,
+) -> Result<bool, String> {
+    use std::io::Write;
+    authorize_write(&state, &path)?;
+    let target = Path::new(&path);
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    match fs::OpenOptions::new().write(true).create_new(true).open(target) {
+        Ok(mut file) => {
+            if let Err(error) = file.write_all(content.as_bytes()) {
+                drop(file);
+                let _ = fs::remove_file(target);
+                return Err(error.to_string());
+            }
+            Ok(true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
 fn remove_dir(path: String, state: State<AppState>) -> Result<(), String> {
     authorize_remove(&state, &path)?;
     let home = state.home.to_string_lossy().to_string();
@@ -1060,6 +1086,7 @@ fn main() {
             list_wsl_distros,
             write_text_file_atomic,
             write_file_atomic_bytes,
+            write_text_file_exclusive,
             create_dir,
             copy_file,
             remove_file,

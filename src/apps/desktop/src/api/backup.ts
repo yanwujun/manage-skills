@@ -1,4 +1,4 @@
-import { pruneBackups, type PruneBackupsResult } from '@manage-skills/core';
+import { isSyncBackupName, pruneBackups, type PruneBackupsResult } from '@manage-skills/core';
 import { createDesktopFs } from './adapter';
 import { appPaths, readDir, statPath } from './fs';
 
@@ -14,7 +14,7 @@ export async function backupRoot(): Promise<string> {
   return `${paths.manageSkillsDir.replace(/[\\/]+$/, '')}/backups`;
 }
 
-/** 列出 ~/.manage-skills/backups 下的备份目录；目录不存在时返回空列表。 */
+/** 列出 ~/.manage-skills/backups 下的同步备份目录（排除 promote/prune/未知目录）。 */
 export async function listBackups(): Promise<BackupInfo[]> {
   const root = await backupRoot();
   let entries;
@@ -23,7 +23,7 @@ export async function listBackups(): Promise<BackupInfo[]> {
   } catch {
     return [];
   }
-  const dirs = entries.filter((entry) => entry.isDirectory);
+  const dirs = entries.filter((entry) => entry.isDirectory && isSyncBackupName(entry.name));
   const infos = await Promise.all(
     dirs.map(async (entry) => {
       const path = `${root}/${entry.name}`;

@@ -241,6 +241,29 @@ describe('只读来源与未审技能过滤', () => {
     expect(plan.excluded).toBeUndefined();
     expect(plan.items.map((item) => item.skillName)).toContain('beta');
   });
+
+  it('stale 技能被排除并在预演报告，但不阻止同路径重新创建', async () => {
+    const claudeTarget: AgentInstance = {
+      id: 'claude',
+      agent: 'claude-code',
+      root: '/home/dev/.claude/skills',
+      scope: 'global',
+      os: 'linux',
+    };
+    const plan = await buildSyncPlan(
+      hubFs().fs,
+      '/hub',
+      [spoke('alpha', { stale: true, hash: 'old' })],
+      { targets: [claudeTarget], now: new Date('2026-12-02T00:00:00Z') },
+    );
+    expect(plan.items.some((item) => item.skillName === 'alpha' && item.action === 'create')).toBe(
+      true,
+    );
+    expect(plan.excluded).toMatchObject({ stale: 1, names: ['alpha'] });
+    const preview = previewSyncPlan(plan);
+    expect(preview.lines[0]).toContain('已失效技能 1 个');
+    expect(validateSyncPlan(plan)).toEqual([]);
+  });
 });
 
 describe('pull 布局与非法名称', () => {

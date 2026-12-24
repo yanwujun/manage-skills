@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pruneBackups } from '../src/index.js';
+import { isSyncBackupName, pruneBackups } from '../src/index.js';
 import { createMemoryFs } from './helpers/memory-fs.js';
 
 const ROOT = '/home/dev/.manage-skills/backups';
@@ -39,5 +39,34 @@ describe('pruneBackups', () => {
   it('keep 非正整数时报错', async () => {
     const memory = createMemoryFs();
     await expect(pruneBackups(memory.fs, ROOT, 0)).rejects.toThrow('keep 必须是正整数');
+  });
+
+  it('仅同步时间戳目录参与保留与清理，promote/prune/未知目录不删除也不占名额', async () => {
+    const memory = backups([
+      '20260101-000000',
+      '20260102-000000',
+      'promote-20260103',
+      'prune-20260104',
+      'unknown-dir',
+    ]);
+    const result = await pruneBackups(memory.fs, ROOT, 1);
+
+    expect(result.total).toBe(2);
+    expect(result.kept).toEqual(['20260102-000000']);
+    expect(result.removed).toEqual(['20260101-000000']);
+    expect(await memory.fs.stat(`${ROOT}/20260101-000000`)).toBeNull();
+    for (const kept of ['20260102-000000', 'promote-20260103', 'prune-20260104', 'unknown-dir']) {
+      expect(await memory.fs.stat(`${ROOT}/${kept}/SKILL.md`)).not.toBeNull();
+    }
+  });
+
+  it('识别同步备份目录名', () => {
+    expect(isSyncBackupName('20260101-000000')).toBe(true);
+    expect(isSyncBackupName('2026-12-24_15-39-55')).toBe(true);
+    expect(isSyncBackupName('2026-12-24T08-33-52-648Z')).toBe(true);
+    expect(isSyncBackupName('promote-20260101')).toBe(false);
+    expect(isSyncBackupName('prune-20260101')).toBe(false);
+    expect(isSyncBackupName('.lock')).toBe(false);
+    expect(isSyncBackupName('misc')).toBe(false);
   });
 });

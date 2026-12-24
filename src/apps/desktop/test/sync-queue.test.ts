@@ -30,6 +30,58 @@ describe('buildSyncQueue', () => {
     expect(queue).toHaveLength(1);
     expect(queue[0]?.sourcePath).toBe('C:\\a\\foo\\SKILL.md');
     expect(queue[0]?.targetPath).toBe('C:\\b\\foo\\SKILL.md');
+    expect(queue[0]).toMatchObject({ sourceRoot: 'C:\\skills', targetRoot: 'C:\\skills' });
+  });
+
+  it('只读来源、未审与 stale 记录不进入冲突队列，也不能被选为来源', () => {
+    const activeA = record({ path: 'C:\\a\\foo\\SKILL.md', instanceId: 'a', hash: 'h1' });
+    const activeB = record({ path: 'C:\\b\\foo\\SKILL.md', instanceId: 'b', hash: 'h2' });
+    const source = record({ path: 'C:\\s\\foo\\SKILL.md', instanceId: 's', hash: 'h3', origin: 'source' });
+    const unreviewed = record({
+      path: 'C:\\u\\foo\\SKILL.md',
+      instanceId: 'u',
+      hash: 'h4',
+      unreviewed: true,
+    });
+    const stale = record({ path: 'C:\\t\\foo\\SKILL.md', instanceId: 't', hash: 'h5', stale: true });
+
+    const queue = buildSyncQueue([activeA, activeB, source, unreviewed, stale], {
+      foo: activeA.path,
+    });
+    expect(queue).toHaveLength(1);
+    expect(queue[0]?.sourcePath).toBe(activeA.path);
+    expect(queue[0]?.targetPath).toBe(activeB.path);
+
+    expect(
+      buildSyncQueue([activeA, activeB, source, unreviewed, stale], { foo: source.path }),
+    ).toEqual([]);
+    expect(
+      buildSyncQueue([activeA, activeB, source, unreviewed, stale], { foo: stale.path }),
+    ).toEqual([]);
+  });
+
+  it('归档目标或保留方不可同步时不生成归档条目', () => {
+    const keep = record({ path: 'C:\\a\\keep\\SKILL.md', hash: 'h1' });
+    const sourceTarget = record({
+      path: 'C:\\b\\old\\SKILL.md',
+      hash: 'h2',
+      origin: 'source',
+    });
+    const unreviewedTarget = record({
+      path: 'C:\\c\\old\\SKILL.md',
+      hash: 'h3',
+      unreviewed: true,
+    });
+    const staleKeep = record({ path: 'C:\\d\\keep\\SKILL.md', hash: 'h4', stale: true });
+    const target = record({ path: 'C:\\e\\old\\SKILL.md', hash: 'h5' });
+
+    expect(
+      buildSyncQueue([keep, sourceTarget, unreviewedTarget], {}, {
+        [sourceTarget.path]: keep.path,
+        [unreviewedTarget.path]: keep.path,
+      }),
+    ).toEqual([]);
+    expect(buildSyncQueue([staleKeep, target], {}, { [target.path]: staleKeep.path })).toEqual([]);
   });
 
   it('三实例生成两条同步项', () => {

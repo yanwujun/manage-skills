@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SkillRecord } from '@manage-skills/core';
+import { sha256Hex, utf8Encode, type SkillRecord } from '@manage-skills/core';
 import {
   buildSyncQueue,
   failedQueueItems,
@@ -12,6 +12,9 @@ import {
 } from '../src/features/sync/queue';
 import { executeSyncQueue } from '../src/features/sync/execute';
 import { createNodeDeps } from './helpers/node-sync-deps';
+
+const hashText = (text: string): string => sha256Hex(utf8Encode(text));
+const hashBytes = (bytes: Uint8Array): string => sha256Hex(bytes);
 
 function record(path: string, name: string, hash: string, agent: SkillRecord['agent'] = 'claude-code'): SkillRecord {
   return {
@@ -42,6 +45,8 @@ describe('改名副本归档（队列构建，纯函数不写盘）', () => {
       sourcePath: keep.path,
       targetPath: target.path,
       targetHash: 'h2',
+      sourceRoot: '/s/pdf-helper',
+      targetRoot: '/s/pdf-extractor',
     });
     expect(summarizeQueue(queue)).toEqual({ create: 0, update: 0, archive: 1, skip: 0 });
   });
@@ -134,8 +139,11 @@ describe('改名副本归档（执行与恢复，临时目录）', () => {
       await writeFile(targetPath, original, 'utf8');
       await writeFile(siblingPath, 'echo keep', 'utf8');
 
-      const keep = record(keepPath, 'pdf-helper', 'hk');
-      const target = { ...record(targetPath, 'pdf-extractor', 'ht'), instanceId: 'claude-code' };
+      const keep = record(keepPath, 'pdf-helper', hashText('---\nname: pdf-helper\n---\n保留版本\n'));
+      const target = {
+        ...record(targetPath, 'pdf-extractor', hashText(original)),
+        instanceId: 'claude-code',
+      };
       const queue = buildSyncQueue([keep, target], {}, { [targetPath]: keepPath });
 
       const outcome = await executeSyncQueue(queue, () => undefined, createNodeDeps(manageDir));
@@ -171,11 +179,11 @@ describe('改名副本归档（执行与恢复，临时目录）', () => {
       const targetPath = join(root, 'skills', 'demo', 'SKILL.md');
       await mkdir(join(root, 'skills', 'demo'), { recursive: true });
       await writeFile(targetPath, 'old body', 'utf8');
-      const source = record(join(root, 'skills', 'src', 'SKILL.md'), 'demo', 'hs');
+      const source = record(join(root, 'skills', 'src', 'SKILL.md'), 'demo', hashText('new body'));
       await mkdir(join(root, 'skills', 'src'), { recursive: true });
       await writeFile(source.path, 'new body', 'utf8');
       const target = {
-        ...record(targetPath, 'demo', 'ht'),
+        ...record(targetPath, 'demo', hashText('old body')),
         instanceId: 'cursor:global:d:\\msk-sandbox\\home\\.cursor\\skills',
       };
       const queue = buildSyncQueue([source, target], { demo: source.path });
@@ -204,8 +212,8 @@ describe('改名副本归档（执行与恢复，临时目录）', () => {
       await mkdir(join(root, 'skills', 'dst'), { recursive: true });
       await writeFile(sourcePath, sourceBytes);
       await writeFile(targetPath, oldBytes);
-      const source = record(sourcePath, 'demo', 'hs');
-      const target = record(targetPath, 'demo', 'ht');
+      const source = record(sourcePath, 'demo', hashBytes(sourceBytes));
+      const target = record(targetPath, 'demo', hashBytes(oldBytes));
       const queue = buildSyncQueue([source, target], { demo: source.path });
 
       const outcome = await executeSyncQueue(queue, () => undefined, createNodeDeps(join(root, '.manage-skills')));
@@ -229,7 +237,7 @@ describe('改名副本归档（执行与恢复，临时目录）', () => {
       await writeFile(keepPath, 'keep', 'utf8');
       const missingPath = join(root, 'gone', 'SKILL.md');
 
-      const keep = record(keepPath, 'keep', 'hk');
+      const keep = record(keepPath, 'keep', hashText('keep'));
       const gone = record(missingPath, 'gone', 'hg');
       const queue = buildSyncQueue([keep, gone], {}, { [missingPath]: keepPath });
 

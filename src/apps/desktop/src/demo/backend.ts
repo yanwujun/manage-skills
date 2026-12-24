@@ -317,6 +317,8 @@ export async function invokeDemo<T>(
     }
     case 'embedding_key_get':
       return null as T;
+    case 'write_text_file_exclusive':
+      return true as T;
     case 'copy_dir':
       return { files: 0 } as T;
     case 'read_translation_file':

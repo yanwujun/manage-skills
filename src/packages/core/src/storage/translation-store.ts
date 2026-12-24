@@ -1,4 +1,5 @@
 import { dirName } from '../utils/path.js';
+import { isActiveRecord } from '../core/records.js';
 import type { FileSystem, FileSystemReader } from '../utils/fs.js';
 import type { SkillRecord } from '../types/index.js';
 
@@ -142,6 +143,7 @@ export function collectPendingTranslations(
   entries: Record<string, TranslationEntry>,
 ): PendingTranslationItem[] {
   return records
+    .filter(isActiveRecord)
     .filter((record) => (record.frontmatter.description ?? '').trim().length > 0)
     .filter((record) => !CJK.test(record.frontmatter.description ?? ''))
     .filter((record) => !translationFor(entries, record)?.descriptionZh)

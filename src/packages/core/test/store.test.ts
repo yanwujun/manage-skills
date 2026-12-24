@@ -3,6 +3,7 @@ import {
   INDEX_SCHEMA_VERSION,
   loadIndex,
   mergeScan,
+  pruneStaleRecords,
   saveIndex,
   type ManageSkillsIndex,
   type SkillRecord,
@@ -94,6 +95,47 @@ describe('index store', () => {
     expect(loaded.index?.schemaVersion).toBe(INDEX_SCHEMA_VERSION);
     expect(loaded.index?.skills[0]?.hash).toBe('abc');
     expect(loaded.index?.skills[0]?.tagState).toEqual({ added: [], removed: [] });
+  });
+});
+
+describe('pruneStaleRecords', () => {
+  it('移除 stale 记录并写回索引', async () => {
+    const memory = createMemoryFs();
+    const index: ManageSkillsIndex = {
+      schemaVersion: INDEX_SCHEMA_VERSION,
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      skills: [record(), record({ path: '/gone/SKILL.md', relativePath: 'gone/SKILL.md', stale: true })],
+    };
+    await saveIndex(memory.fs, INDEX_PATH, index);
+
+    const result = await pruneStaleRecords(memory.fs, INDEX_PATH, new Date('2026-02-01T00:00:00Z'));
+    expect(result.removed).toBe(1);
+    expect(result.index.skills.map((item) => item.path)).toEqual([
+      '/home/dev/.claude/skills/foo/SKILL.md',
+    ]);
+    const loaded = await loadIndex(memory.fs, INDEX_PATH);
+    expect(loaded.index?.skills).toHaveLength(1);
+    expect(loaded.index?.generatedAt).toBe('2026-02-01T00:00:00.000Z');
+  });
+
+  it('没有 stale 记录时不重写索引', async () => {
+    const memory = createMemoryFs();
+    await saveIndex(memory.fs, INDEX_PATH, {
+      schemaVersion: INDEX_SCHEMA_VERSION,
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      skills: [record()],
+    });
+    memory.writes.length = 0;
+
+    const result = await pruneStaleRecords(memory.fs, INDEX_PATH);
+    expect(result.removed).toBe(0);
+    expect(memory.writes).toEqual([]);
+  });
+
+  it('索引损坏时拒绝写入保护原索引', async () => {
+    const memory = createMemoryFs({ [INDEX_PATH]: '{broken' });
+    await expect(pruneStaleRecords(memory.fs, INDEX_PATH)).rejects.toThrow('已取消写入以保护原索引');
+    expect(memory.writes).toEqual([]);
   });
 });
 

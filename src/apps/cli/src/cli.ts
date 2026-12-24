@@ -46,8 +46,9 @@ program
   .command('scan')
   .description('扫描全部 agent 实例并更新本地索引')
   .option('--cwd <path>', '项目根目录（用于探测项目级技能目录）')
+  .option('--prune-stale', '扫描合并后清理索引中的失效（stale）技能记录')
   .option('--json', '输出 JSON 摘要')
-  .action(async (options: { cwd?: string; json?: boolean }) => {
+  .action(async (options: { cwd?: string; pruneStale?: boolean; json?: boolean }) => {
     process.exitCode = await runScan(options);
   });
 

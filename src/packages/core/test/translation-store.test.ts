@@ -120,6 +120,14 @@ describe('译文导出与导入', () => {
     expect(exported.skills).toHaveLength(1);
   });
 
+  it('stale 记录不进入待翻译清单', () => {
+    const active = record('active', 'Needs translation');
+    const gone = { ...record('gone', 'Gone skill'), stale: true };
+    expect(collectPendingTranslations([active, gone], {})).toEqual([
+      { path: 'active', hash: 'h1', name: 'Demo Skill', description: 'Needs translation' },
+    ]);
+  });
+
   it('支持 skills / entries / 顶层数组三种导入格式', () => {
     expect(
       parseTranslationImport(

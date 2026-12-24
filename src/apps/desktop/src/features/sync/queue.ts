@@ -1,4 +1,4 @@
-import type { SkillRecord, SyncPlan, SyncPlanItem } from '@manage-skills/core';
+import { syncRecordExclusionReason, type SkillRecord, type SyncPlan, type SyncPlanItem } from '@manage-skills/core';
 import { buildConflicts } from '../conflicts/conflicts';
 
 /** create/update：同步写入；archive：仅移除改名副本的 SKILL.md（执行前先备份）。 */
@@ -12,8 +12,10 @@ export interface SyncQueueItem {
   action: SyncAction;
   linkMode: SyncLinkMode;
   sourceInstance: string;
+  sourceRoot: string;
   sourcePath: string;
   sourceHash: string;
+  targetRoot: string;
   targetPath: string;
   targetHash?: string;
   targetInstance: string;
@@ -69,7 +71,8 @@ export function buildSyncQueue(
   selections: Record<string, string>,
   archiveTargets: Record<string, string> = {},
 ): SyncQueueItem[] {
-  const groups = buildConflicts(skills);
+  const eligible = skills.filter((record) => !syncRecordExclusionReason(record));
+  const groups = buildConflicts(eligible);
   const items: SyncQueueItem[] = [];
 
   for (const group of groups) {
@@ -87,8 +90,10 @@ export function buildSyncQueue(
         action: 'update',
         linkMode: 'copy',
         sourceInstance: source.instanceId,
+        sourceRoot: source.root,
         sourcePath: source.path,
         sourceHash: source.hash,
+        targetRoot: side.root,
         targetPath: side.path,
         targetHash: side.hash,
         targetInstance: side.instanceId,
@@ -97,7 +102,7 @@ export function buildSyncQueue(
     }
   }
 
-  const byPath = new Map(skills.map((record) => [record.path, record]));
+  const byPath = new Map(eligible.map((record) => [record.path, record]));
   const queuedTargets = new Set(items.map((item) => item.targetPath));
   for (const [targetPath, keepPath] of Object.entries(archiveTargets)) {
     const target = byPath.get(targetPath);
@@ -113,8 +118,10 @@ export function buildSyncQueue(
       action: 'archive',
       linkMode: 'copy',
       sourceInstance: keep.instanceId,
+      sourceRoot: keep.root,
       sourcePath: keep.path,
       sourceHash: keep.hash,
+      targetRoot: target.root,
       targetPath,
       targetHash: target.hash,
       targetInstance: target.instanceId,
