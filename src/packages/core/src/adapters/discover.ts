@@ -49,5 +49,27 @@ export function discoverInstances(env: PlatformEnv, options: DiscoverOptions = {
     }
   }
 
+  for (const wslHome of env.wslHomes ?? []) {
+    if (!wslHome) continue;
+    const wslEnv: PlatformEnv = {
+      ...env,
+      homedir: wslHome,
+      isWsl: false,
+      windowsHome: undefined,
+    };
+    for (const adapter of ADAPTERS) {
+      for (const spec of adapter.globalRoots(wslEnv)) {
+        if (env.pathExists(spec.path)) {
+          push(adapter.id, spec.path, 'global', 'wsl');
+        }
+      }
+      for (const spec of adapter.extraRoots?.(wslEnv) ?? []) {
+        if (env.pathExists(spec.path)) {
+          push(adapter.id, spec.path, 'global', 'wsl');
+        }
+      }
+    }
+  }
+
   return instances;
 }

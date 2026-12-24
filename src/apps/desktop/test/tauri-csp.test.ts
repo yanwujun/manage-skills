@@ -17,4 +17,15 @@ describe('桌面端 CSP', () => {
       expect(policy).toMatch(/worker-src[^;]*blob:/);
     }
   });
+
+  it('生产与开发 CSP 的 connect-src 允许本机明文端点（含 IPv6 回环）', async () => {
+    const security = await securityConfig();
+    for (const key of ['csp', 'devCsp']) {
+      const policy = security[key] ?? '';
+      const connectSrc = /connect-src([^;]*)/.exec(policy)?.[1] ?? '';
+      for (const source of ['https:', 'http://localhost:*', 'http://127.0.0.1:*', 'http://[::1]:*']) {
+        expect(connectSrc).toContain(source);
+      }
+    }
+  });
 });

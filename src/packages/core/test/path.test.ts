@@ -21,6 +21,16 @@ describe('路径归一化与包含判断', () => {
     expect(normalizePath('C:\\')).toBe('C:\\');
   });
 
+  it('保留 Windows UNC 前缀与 WSL 共享路径', () => {
+    expect(normalizePath('\\\\wsl$\\Ubuntu\\home\\dev\\.claude\\skills')).toBe(
+      '\\\\wsl$\\Ubuntu\\home\\dev\\.claude\\skills',
+    );
+    expect(normalizePath('\\\\wsl$\\Ubuntu\\root\\.hermes\\skills\\')).toBe(
+      '\\\\wsl$\\Ubuntu\\root\\.hermes\\skills',
+    );
+    expect(normalizePath('\\\\server\\share\\a\\..\\b')).toBe('\\\\server\\share\\b');
+  });
+
   it('相对路径保留无法消去的 ..', () => {
     expect(resolvePath('a/../../b')).toBe('../b');
     expect(resolvePath('./a/b')).toBe('a/b');

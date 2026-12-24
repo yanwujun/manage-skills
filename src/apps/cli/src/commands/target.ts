@@ -1,6 +1,7 @@
 import {
   ensureTargetRepo,
   getTargetRepoConfig,
+  isValidGitUrl,
   loadConfig,
   updateTargetRepoConfig,
 } from '@manage-skills/core';
@@ -30,6 +31,7 @@ export async function runTarget(options: TargetOptions): Promise<number> {
   if (action === 'set') {
     const url = options.url?.trim();
     if (!url) return fail('用法：manage-skills target set <git-url> [--path <本地目录>]');
+    if (!isValidGitUrl(url)) return fail(`不是合法的 git 地址：${url}`);
     const loaded = await loadConfig(fs, configFile);
     if (loaded.error) return fail(loaded.error);
     try {

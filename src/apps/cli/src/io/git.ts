@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { SourceGitRunner } from '@manage-skills/core';
+import { isSafeGitRevision, isValidGitUrl, type SourceGitRunner } from '@manage-skills/core';
 
 const run = promisify(execFile);
 
@@ -8,7 +8,8 @@ const run = promisify(execFile);
 export function createGitRunner(): SourceGitRunner {
   return {
     async clone(url, targetDir) {
-      await run('git', ['clone', url, targetDir]);
+      if (!isValidGitUrl(url)) throw new Error(`不是合法的 git 地址：${url}`);
+      await run('git', ['clone', '--', url, targetDir]);
     },
     async pull(dir) {
       await run('git', ['-C', dir, 'pull', '--ff-only']);
@@ -18,7 +19,9 @@ export function createGitRunner(): SourceGitRunner {
       return stdout.trim();
     },
     async diffNames(dir, from, to) {
-      const { stdout } = await run('git', ['-C', dir, 'diff', '--name-only', from, to]);
+      if (!isSafeGitRevision(from)) throw new Error(`不是合法的 git revision：${from}`);
+      if (!isSafeGitRevision(to)) throw new Error(`不是合法的 git revision：${to}`);
+      const { stdout } = await run('git', ['-C', dir, 'diff', '--name-only', from, to, '--']);
       return stdout
         .split(/\r?\n/)
         .map((line) => line.trim())

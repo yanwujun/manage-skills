@@ -19,6 +19,19 @@ import { updateEmbeddingConfig } from '@manage-skills/core';
 import { appPaths, embeddingKeyClear, embeddingKeySet } from '../../api/fs';
 import { createDesktopFs } from '../../api/adapter';
 import { embeddingSettingsSnapshot } from '../similar/embedding';
+import {
+  decideRemoteSave,
+  parseEmbeddingEndpoint,
+} from './embedding-endpoint';
+
+type EmbeddingPatch = Parameters<typeof updateEmbeddingConfig>[2];
+
+interface SavedEmbeddingSnapshot {
+  provider: 'local' | 'remote';
+  remoteEnabled: boolean;
+  baseUrl: string;
+  endpointKey: string | null;
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -36,6 +49,13 @@ export function EmbeddingSettings() {
   const [dimension, setDimension] = useState<number | null>(null);
   const [keyInput, setKeyInput] = useState('');
   const [consentOpen, setConsentOpen] = useState(false);
+  const [pendingPatch, setPendingPatch] = useState<EmbeddingPatch | null>(null);
+  const [saved, setSaved] = useState<SavedEmbeddingSnapshot>({
+    provider: 'local',
+    remoteEnabled: false,
+    baseUrl: '',
+    endpointKey: null,
+  });
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -49,6 +69,13 @@ export function EmbeddingSettings() {
     setRemoteEnabled(snapshot.remoteEnabled);
     setKeyConfigured(snapshot.keyConfigured);
     setDimension(snapshot.dimension);
+    const parsed = parseEmbeddingEndpoint(snapshot.baseUrl);
+    setSaved({
+      provider: snapshot.provider,
+      remoteEnabled: snapshot.remoteEnabled,
+      baseUrl: snapshot.baseUrl,
+      endpointKey: parsed.ok ? parsed.endpoint.endpointKey : null,
+    });
   };
 
   useEffect(() => {
@@ -68,51 +95,63 @@ export function EmbeddingSettings() {
     }
   };
 
-  const onToggleRemote = (checked: boolean): void => {
-    if (checked) {
-      const localService =
-        baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-      if (localService) {
-        void save({
-          provider: 'remote',
-          remote: {
-            enabled: true,
-            baseUrl: baseUrl.trim(),
-            model: remoteModel.trim(),
-            sendBody,
-          },
-        });
-        return;
-      }
-      setConsentOpen(true);
+  const buildRemotePatch = (enabled: boolean): EmbeddingPatch => ({
+    provider: 'remote',
+    remote: {
+      enabled,
+      baseUrl: baseUrl.trim(),
+      model: remoteModel.trim(),
+      sendBody,
+    },
+  });
+
+  const requestRemoteSave = (patch: EmbeddingPatch, enabled: boolean): void => {
+    setError('');
+    setMessage('');
+    const decision = decideRemoteSave(
+      {
+        provider: saved.provider,
+        remoteEnabled: saved.remoteEnabled,
+        endpointKey: saved.endpointKey,
+      },
+      { provider: 'remote', baseUrl, remoteEnabled: enabled },
+    );
+    if (decision.action === 'save') {
+      void save(patch);
       return;
     }
+    if (decision.action === 'error') {
+      setError(decision.error);
+      return;
+    }
+    setPendingPatch(patch);
+    setConsentOpen(true);
+  };
+
+  const onToggleRemote = (checked: boolean): void => {
+    if (checked) {
+      requestRemoteSave(buildRemotePatch(true), true);
+      return;
+    }
+    setConsentOpen(false);
+    setPendingPatch(null);
     void save({ provider: 'local', remote: { enabled: false } });
   };
 
-  const onConfirmRemote = async (): Promise<void> => {
+  const onCancelRemote = (): void => {
     setConsentOpen(false);
-    await save({
-      provider: 'remote',
-      remote: {
-        enabled: true,
-        baseUrl: baseUrl.trim(),
-        model: remoteModel.trim(),
-        sendBody,
-      },
-    });
+    setPendingPatch(null);
+  };
+
+  const onConfirmRemote = async (): Promise<void> => {
+    const patch = pendingPatch;
+    setConsentOpen(false);
+    setPendingPatch(null);
+    if (patch) await save(patch);
   };
 
   const onSaveRemote = async (): Promise<void> => {
-    await save({
-      provider: 'remote',
-      remote: {
-        enabled: remoteEnabled,
-        baseUrl: baseUrl.trim(),
-        model: remoteModel.trim(),
-        sendBody,
-      },
-    });
+    requestRemoteSave(buildRemotePatch(remoteEnabled), remoteEnabled);
   };
 
   const onSaveKey = async (): Promise<void> => {
@@ -138,13 +177,19 @@ export function EmbeddingSettings() {
     }
   };
 
+  const savedParsed = parseEmbeddingEndpoint(saved.baseUrl);
+  const savedIsLocal = savedParsed.ok && savedParsed.endpoint.isLocal;
+  const pendingBaseUrl = pendingPatch?.remote?.baseUrl ?? '';
+  const pendingParsed = parseEmbeddingEndpoint(pendingBaseUrl);
+  const pendingSendBody = pendingPatch?.remote?.sendBody ?? sendBody;
+
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
         <Typography variant="subtitle2">向量嵌入</Typography>
-        <Chip size="small" label={provider === 'local' ? '本机模型' : '远程端点'} />
-        {provider === 'remote' && remoteEnabled && (
-          <Chip size="small" color="warning" label={baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1') ? '外部嵌入：本地服务' : '远程嵌入已启用'} />
+        <Chip size="small" label={saved.provider === 'local' ? '本机模型' : '远程端点'} />
+        {saved.provider === 'remote' && saved.remoteEnabled && (
+          <Chip size="small" color="warning" label={savedIsLocal ? '外部嵌入：本地服务' : '远程嵌入已启用'} />
         )}
         {provider === 'remote' && !keyConfigured && <Chip size="small" color="error" label="密钥未配置" />}
         {dimension !== null && <Chip size="small" variant="outlined" label={`维度 ${dimension}`} />}
@@ -227,13 +272,15 @@ export function EmbeddingSettings() {
         </Stack>
       )}
 
-      <Dialog open={consentOpen} onClose={() => setConsentOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={consentOpen} onClose={onCancelRemote} maxWidth="sm" fullWidth>
         <DialogTitle>启用远程嵌入？</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={1}>
-            <Typography variant="body2">远程端点：{baseUrl || '未填写 baseUrl'}</Typography>
             <Typography variant="body2">
-              将外发字段：技能名称 + 描述{sendBody ? ' + 正文' : '（不包含正文）'}。
+              远程端点：{pendingBaseUrl || '未填写 baseUrl'}
+            </Typography>
+            <Typography variant="body2">
+              将外发字段：技能名称 + 描述{pendingSendBody ? ' + 正文' : '（不包含正文）'}。
             </Typography>
             <Typography variant="body2" color="text.secondary">
               向量计算会把上述文本发送到该端点；API Key 保存在 Windows 凭据管理器。你可以随时关闭远程嵌入回到本机模型。
@@ -241,8 +288,12 @@ export function EmbeddingSettings() {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConsentOpen(false)}>取消</Button>
-          <Button variant="contained" onClick={() => void onConfirmRemote()} disabled={!baseUrl.trim()}>
+          <Button onClick={onCancelRemote}>取消</Button>
+          <Button
+            variant="contained"
+            onClick={() => void onConfirmRemote()}
+            disabled={!pendingParsed.ok}
+          >
             确认启用
           </Button>
         </DialogActions>

@@ -51,6 +51,30 @@ describe('CLI git runner', () => {
     expect(changed).toContain('alpha/SKILL.md');
   }, 60_000);
 
+  it('非法 git 地址在启动 git 前被拒且不创建目标目录', async () => {
+    const runner = createGitRunner();
+    const badUrls = ['--upload-pack=x', 'ext::sh -c id', 'foo://host/x', ''];
+    for (const [index, bad] of badUrls.entries()) {
+      const target = join(workDir, `bad-cache-${index}`);
+      await expect(runner.clone(bad, target)).rejects.toThrow('不是合法的 git 地址');
+      await expect(fsp.stat(target)).rejects.toThrow();
+    }
+  });
+
+  it('非法 revision 在启动 git 前被拒', async () => {
+    const runner = createGitRunner();
+    const missingDir = join(workDir, 'missing-repo');
+    const badRevs = ['--output=/tmp/x', '-p', 'HEAD 1', 'HEAD\nX', ''];
+    for (const bad of badRevs) {
+      await expect(runner.diffNames(missingDir, bad, 'HEAD')).rejects.toThrow(
+        '不是合法的 git revision',
+      );
+      await expect(runner.diffNames(missingDir, 'HEAD', bad)).rejects.toThrow(
+        '不是合法的 git revision',
+      );
+    }
+  });
+
   it('pull --ff-only 更新到最新', async () => {
     const runner = createGitRunner();
     const cache = join(workDir, 'cache-pull');

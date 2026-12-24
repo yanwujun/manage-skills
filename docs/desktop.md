@@ -5,12 +5,12 @@
 - **概览**：一屏展示技能与六类资源数量、同名加载冲突、待执行同步、invalid/stale/unreviewed 计数与索引时间；只使用索引现成数据，不触发相似度或向量计算。
 - **资源目录**：集中查看 Claude Code / Cursor / Codex / Hermes（含 WSL 实例）下的技能，支持关键词搜索、来源/状态/标签组合筛选与分页；点击技能卡片可查看 `SKILL.md` 原文。指令、记忆、MCP、Hooks、子代理提供只读视图，支持关键词搜索、来源 Agent 筛选、分页与点击查看文件原文。
 - **技能对比**：分「跨根清单」与「加载冲突」两个 Tab。跨根清单按 Agent 聚合，列出仅左侧 / 仅右侧 / 两侧共有，同名不同内容可打开双栏文件对比；加载冲突只处理同一 Agent 内同名技能，支持逐条选边（选边不写盘）。
-- **相似组审查**：后台 Web Worker 计算相似度，按分数排序，展示描述/正文分项得分与链式提示，支持查看详情、并排对比两份正文、加入同步队列、标记不是重复与阈值调整。
+- **相似组审查**：后台 Web Worker 计算相似度，按分数排序，展示描述/正文分项得分与链式提示，支持查看详情、并排对比两份正文、加入同步队列、标记不是重复与阈值调整；语义相近（仅向量命中）分组同样支持成员卡片、并排对比、保留入队与标签过滤，并计入顶部组数与空状态判断。
 - **主题分布**：从技能、指令与记忆正文提取高频词生成词云，可按资源类型与来源 Agent 过滤；点击词条列出包含该词的文档并打开只读详情，也可把无效词加入本机忽略表。统计只在内存中完成。
 - **审计汇总**：按 drift / dup / invalid / name-path-conflict / version-drift / unversioned 六类分组，错误、警告、信息级用不同颜色区分；类别卡片等高等、可键盘操作，点击跳转到技能列表并按路径聚焦，状态筛选自动选中该类别；分组标题右侧提供「在技能列表查看」，逐条可「忽略 / 复制处理建议 / 打开所在文件夹」。全部为 0 时显示「未发现审计问题」空状态。不写入任何技能文件。
-- **版本历史**：技能详情抽屉中的「版本历史」展示时间线与相邻两版双栏对比；升号仍由 CLI `version bump` 完成。
-- **同步工作区**：队列展示 → 预演确认 → 逐条备份与原子写入 → 结果页与一键复制恢复命令。队列为空时显示空状态，可直接跳转到「同名冲突」或「相似组」。
-- **备份管理**：仅列出 `~/.manage-skills/backups/` 下符合同步时间戳命名的备份（`promote-*`、`prune-*` 等其他目录不展示也不参与清理计数），按保留份数预览并二次确认删除；默认保留最近 50 份。
+- **版本历史**：技能详情抽屉中的「版本历史」展示时间线与相邻两版双栏对比；桌面端「扫描刷新」自动写入 `cause: scan`，同步执行的 `created`/`updated` 条目写入 `cause: sync`，写入失败仅提示警告；升号仍由 CLI `version bump` 完成。
+- **同步工作区**：队列展示 → 预演确认 → 逐条备份与原子写入 → 结果页提供一键复制恢复命令与「恢复本次备份」入口。队列为空时显示空状态，可直接跳转到「同名冲突」或「相似组」。
+- **备份管理**：仅列出 `~/.manage-skills/backups/` 下符合同步时间戳命名的备份（`promote-*`、`prune-*` 等其他目录不展示也不参与清理计数），每份备份可「恢复…」（全量或按单技能恢复，先自动创建 pre-restore 备份并展示成功/失败明细），也支持按保留份数预览并二次确认删除；默认保留最近 50 份。
 - **差异报告**：选择本地 hub 目录运行 hub-and-spoke 对比，查看仅在 hub / 仅在 agent / 同名不同内容三类结果，并导出 markdown 或 JSON 到 `~/.manage-skills/reports/`；远程 git hub 请使用 CLI `diff`。
 - **中文译文**：读取 `~/.manage-skills/translations.json`，卡片与详情优先显示中文名称/描述；技能内容变化后旧译文自动回退原文。译文导入通过 CLI `translate import`，见 [docs/translate.md](./translate.md)。
 
@@ -56,6 +56,7 @@
 
 - 相似组的「两两相似度明细」每行提供「并排对比」：弹窗上方为元信息对照（名称 / 来源 / 路径 / 版本 / 标签 / 描述 / 内容 hash），下方复用双栏差异视图展示两份 `SKILL.md`，默认同步滚动。
 - 对比弹窗内可直接「保留左侧 / 保留右侧并加入队列」（复用相似组的入队与归档逻辑），或标记该对「不是重复」。
+- 语义相近（仅向量命中）分组与词法组共用成员卡片（查看详情、保留并加入队列、待归档与已入队状态）与「并排对比 / 标记不是重复」操作，同样受顶部标签过滤与「共 N 组相似技能」计数约束，区段标题保留「仅向量命中，默认排序不受影响」说明。
 - 导航「治理 → 主题分布」从技能（名称、描述、正文）、指令与记忆文件中提取主题词；中文优先使用内置 ICU 分词，不可用时回退 2-gram。
 - 词云字号按词频缩放，同一文档内单个词最多计 5 次，避免单个长文件主导；词云、高频词标签与文档列表均可点击。
 - 读取上限 2 MB/文件，失败或超限文件跳过并提示；按「源范围 + Agent + 路径/修改时间」缓存到内存，切换过滤不重复读取，「重新统计」清空缓存。
@@ -63,11 +64,14 @@
 
 ## 权限范围
 
-- 默认仅读取已授权的 Agent 技能目录及 `~/.manage-skills/` 索引与备份目录。
-- 未授权路径的读取请求会被 Tauri 后端白名单拒绝；可在「设置 → 已授权扫描根」中显式授权额外目录。
+- 默认仅读取已授权的 Agent 技能目录及 `~/.manage-skills/` 索引与备份目录；Windows 下同时自动探测 `\\wsl$` / `\\wsl.localhost` 各发行版的 `/home/*` 与 `/root`，其下 Agent 目录以只读 WSL 实例纳入发现与扫描，不可达发行版不影响其它实例。
+- 读取授权先做词法路径校验，再解析已存在祖先的真实路径二次校验；经符号链接/目录联接指向授权范围外（含 `~/.claude.json` 本身是指向范围外的链接）的读取会被拒绝并明确报错。
+- 未授权路径的读取请求会被 Tauri 后端白名单拒绝；可在「设置 → 已授权扫描根」中通过系统原生目录选择器显式授权额外目录，取消不修改配置；移除时同步更新桌面授权与共享 `config.json.scanRoots`。
 - 本地 hub 目录通过原生对话框选择后，仅本次会话获得只读授权，不加入扫描根。
-- 写操作仅限四类：同步执行（写前自动备份到 `~/.manage-skills/backups/<timestamp>/`）、备份清理（只允许删除 `~/.manage-skills/backups/` 内的同步时间戳子目录，需预览与二次确认）、差异报告导出（只写入 `~/.manage-skills/reports/`）、审计忽略项（只写入 `~/.manage-skills/audit-suppressions.json`）。
+- 渲染层可调用的写/删 IPC 仅限已知目标：同步执行（`~/.manage-skills/backups/<同步时间戳>/` 内的文件与 `.lock` 锁）、备份清理与恢复（仅删除同步时间戳子目录；恢复仅写回清单内且位于已授权 Agent 根或配置扫描根下的 `SKILL.md`，写前先存 `pre-restore/` 备份）、版本历史（`history.jsonl` 与 `blobs/<hash>.md`）、差异报告导出（`reports/hub-diff-*.md|json`）、向量缓存（`vectors/*.jsonl`）以及根目录状态文件（`config.json`、`index.json`、`sources-state.json`、`audit-suppressions.json`、`translations.json`、`insight-stopwords.json`、`promotions.json`、`similarity.json`）。`desktop-settings.json`、`cache/**`、`target/**`、`plans/**` 等非白名单路径一律拒绝写入；`copy_file` 不能以配置文件为目标。
+- `config.json` 的 `scanRoots` 只能由 Rust 原生对话框命令修改；渲染层通过通用原子写修改 `scanRoots` 会被拒绝，其它配置字段保存不受影响。
 - `~/.manage-skills/cache/sources/` 源仓库缓存为只读，桌面端拒绝向其中写入文件；拉取/克隆到其他目录不受影响。
+- 源仓库与目标仓库的 git 地址仅接受 `https://`、`http://`、`ssh://`、`git://` 与 `git@host:path`，桌面端拒绝 `file://`、前导 `-`、空白/控制字符、反斜杠与未知协议；校验不通过时不写入配置、不调用 git。git 子进程禁用 `file` 等危险协议，diff 的 revision 仅允许安全字符集，`git_status` 仅允许源缓存与目标仓库目录。
 - 同名冲突、相似组与同步队列统一排除已失效（stale）、来源仓库缓存（`origin: source`）与未审阅（`unreviewed`）的技能，不作为可选来源。
 
 ## 本机向量模型与 CSP
@@ -76,6 +80,8 @@
 - `env.allowLocalModels` 必须显式为 `true`、`allowRemoteModels` 为 `false`，否则 Transformers.js 会认为本地与远程模型都被禁用。
 - 不要覆盖 `env.backends.onnx.wasm.wasmPaths`：手写路径会让 ORT 通过 blob 模块加载工厂，工厂解析不到同级 wasm，Tauri 回落到 `index.html` 后被当作 wasm 编译（`expected magic word`）。当前 transformers 版本自带带哈希的 asyncify 构建，直接使用即可。
 - 上述约束由 `src/apps/desktop/test/tauri-csp.test.ts` 盯住 CSP 部分；模型加载失败时相似度页会显示「向量信号不可用」并回退词法。
+- CSP `connect-src` 允许 `https:` 与本机明文端点 `http://localhost:*`、`http://127.0.0.1:*`、`http://[::1]:*`（IPv6 回环）。
+- 远程嵌入端点由 `src/apps/desktop/src/features/settings/embedding-endpoint.ts` 判定：仅接受 `http`/`https`，本机例外严格为 `http` 且 hostname 精确匹配 `localhost`、`127.0.0.1`、`::1`，其余端点必须 `https`；外部端点首次启用或切换到不同规范化端点时重新弹隐私确认，规范化后相同不重复确认，取消不写盘。
 
 ## 外观与主题
 

@@ -7,6 +7,7 @@ const backend = vi.hoisted(() => {
     dirs: new Set<string>(),
     head: 'head1',
     diff: {} as Record<string, string[]>,
+    calls: [] as string[],
   };
   const norm = (path: string): string => path.replace(/\//g, '\\').replace(/\\+$/, '');
   const parent = (path: string): string => {
@@ -94,6 +95,7 @@ const backend = vi.hoisted(() => {
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
+    backend.state.calls.push(cmd);
     const handler = backend.handlers[cmd];
     if (!handler) throw new Error(`unhandled command: ${cmd}`);
     return handler(args);
@@ -102,6 +104,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 import {
   addSource,
+  assertDesktopGitUrl,
   confirmImport,
   confirmReview,
   loadReview,
@@ -109,6 +112,7 @@ import {
   pullDueSources,
   pullSource,
   removeSource,
+  saveTargetRepo,
 } from '../src/features/sources/service';
 
 const URL = 'https://github.com/a/skills.git';
@@ -126,6 +130,7 @@ beforeEach(() => {
   backend.state.dirs.clear();
   backend.state.head = 'head1';
   backend.state.diff = {};
+  backend.state.calls = [];
   backend.state.files.set(SKILL, skillFile('v1'));
   backend.addDir(`${CACHE}\\skills\\alpha`);
 });
@@ -188,6 +193,29 @@ describe('桌面源服务', () => {
 
     const outcomes = await pullDueSources(false);
     expect(outcomes.map((item) => item.id)).toEqual([ID]);
+  });
+
+  it('桌面端拒绝 file:// 与非法源地址，不写配置、不调用 git', async () => {
+    const badUrls = ['file:///C:/secret-repo', '--upload-pack=x', 'foo://x/y'];
+    for (const bad of badUrls) {
+      expect(() => assertDesktopGitUrl(bad)).toThrow('不是合法的 git 地址');
+      await expect(addSource(bad)).rejects.toThrow('不是合法的 git 地址');
+    }
+    expect(backend.state.calls.filter((cmd) => cmd.startsWith('git_'))).toEqual([]);
+    expect(backend.state.calls).not.toContain('write_text_file_atomic');
+    expect(backend.state.files.has(`${MANAGE}\\config.json`)).toBe(false);
+  });
+
+  it('桌面端拒绝 file:// 目标仓库且不写配置', async () => {
+    for (const bad of ['file:///C:/secret-repo', '--upload-pack=x', 'foo://x/y']) {
+      await expect(saveTargetRepo(bad)).rejects.toThrow('不是合法的 git 地址');
+    }
+    expect(backend.state.files.has(`${MANAGE}\\config.json`)).toBe(false);
+    expect(backend.state.calls.filter((cmd) => cmd.startsWith('git_'))).toEqual([]);
+
+    const saved = await saveTargetRepo('https://github.com/a/hub.git', ' C:\\Users\\dev\\hub ');
+    expect(saved.url).toBe('https://github.com/a/hub.git');
+    expect(saved.localPath).toBe('C:\\Users\\dev\\hub');
   });
 
   it('移除源后索引条目标记 stale', async () => {

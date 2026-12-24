@@ -97,9 +97,76 @@ export async function updateSimilarityPrefs(
   return normalized;
 }
 
-/** 远程 git 地址：带协议头（含 file://）或以 git@ 开头的 scp 形式。 */
-export function isValidGitUrl(value: string): boolean {
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^git@/.test(value);
+/** git 地址校验选项。 */
+export interface GitUrlValidationOptions {
+  /** 是否允许 file:// 协议；默认 true 兼容 CLI 本地仓库，桌面端传 false。 */
+  allowFile?: boolean;
+}
+
+const MAX_GIT_URL_LENGTH = 2048;
+const ALLOWED_GIT_PROTOCOLS = new Set(['https:', 'http:', 'ssh:', 'git:']);
+const URL_WITH_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i;
+const FILE_URL_PREFIX = /^file:\/\//i;
+
+function hasUnsafeGitUrlChars(value: string): boolean {
+  if (/[\s\\]/.test(value)) return true;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
+ * 远程 git 地址校验：
+ * - 仅允许 https/http/ssh/git 协议、严格 `git@host:path` 形式；
+ * - file:// 由 `options.allowFile` 控制（默认允许）；
+ * - 拒绝空串、前导 `-`、空白/控制字符、反斜杠与未知协议。
+ */
+export function isValidGitUrl(
+  value: string,
+  options: GitUrlValidationOptions = {},
+): boolean {
+  if (typeof value !== 'string' || !value || value.length > MAX_GIT_URL_LENGTH) return false;
+  if (value.startsWith('-')) return false;
+  if (hasUnsafeGitUrlChars(value)) return false;
+
+  if (value.startsWith('git@')) {
+    const match = /^git@([^:/@]+):(.+)$/.exec(value);
+    if (!match) return false;
+    const host = match[1] ?? '';
+    const path = match[2] ?? '';
+    return Boolean(host && !host.startsWith('-') && path);
+  }
+
+  if (FILE_URL_PREFIX.test(value)) {
+    if (options.allowFile === false) return false;
+    try {
+      const parsed = new URL(value);
+      return Boolean(parsed.pathname && parsed.pathname !== '/');
+    } catch {
+      return false;
+    }
+  }
+
+  // 非 file URL 必须带非空 authority，避免 https:///path 被 new URL 归一成 hostname=path。
+  if (!URL_WITH_AUTHORITY.test(value)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (!ALLOWED_GIT_PROTOCOLS.has(parsed.protocol)) return false;
+  if (!parsed.hostname || parsed.hostname.startsWith('-')) return false;
+  return true;
+}
+
+/** git revision 校验：非空、不超过 128 字符、不以 `-` 开头且只含安全字符。 */
+export function isSafeGitRevision(value: string): boolean {
+  if (typeof value !== 'string' || !value || value.length > 128) return false;
+  if (value.startsWith('-')) return false;
+  return /^[A-Za-z0-9._/~^-]+$/.test(value);
 }
 
 function getScanRoots(config: ManageSkillsConfig): ScanRootConfig[] {

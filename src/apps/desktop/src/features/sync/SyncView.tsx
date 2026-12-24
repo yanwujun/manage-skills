@@ -12,10 +12,11 @@ import {
 } from '@mui/material';
 import SyncOutlined from '@mui/icons-material/SyncOutlined';
 import { appPaths, readTextFile } from '../../api/fs';
-import { scanAndSaveIndex } from '../../api/adapter';
+import { recordDesktopSyncHistory, scanAndSaveIndex } from '../../api/adapter';
 import type { SkillRecord } from '@manage-skills/core';
 import { EmptyState } from '../../components/EmptyState';
 import { useDataStore, useUiStore } from '../../store';
+import { RestoreBackupDialog } from '../backup/RestoreBackupDialog';
 import { buildSyncQueue, failedQueueItems, selectionNamesToClear, summarizeQueue } from './queue';
 import { executeSyncQueue, type SyncOutcome } from './execute';
 
@@ -40,6 +41,8 @@ export function SyncView() {
   const [outcome, setOutcome] = useState<SyncOutcome | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [historyWarning, setHistoryWarning] = useState('');
+  const [restoreOpen, setRestoreOpen] = useState(false);
 
   const refreshIndex = async (): Promise<void> => {
     try {
@@ -60,10 +63,18 @@ export function SyncView() {
   const onExecute = async (): Promise<void> => {
     setPhase('running');
     setError('');
+    setHistoryWarning('');
+    setRestoreOpen(false);
     setProgress({ done: 0, total: queue.length });
     try {
       const result = await executeSyncQueue(queue, (done, total) => setProgress({ done, total }));
       setOutcome(result);
+      try {
+        const history = await recordDesktopSyncHistory(queue, result.results);
+        setHistoryWarning(history.warnings.length > 0 ? history.warnings.join('；') : '');
+      } catch (err) {
+        setHistoryWarning(`同步历史写入失败：${err instanceof Error ? err.message : String(err)}`);
+      }
       // 只结算成功/跳过的条目；失败条目保留选边与归档意图，返回队列后可直接重试
       const remaining = failedQueueItems(queue, result.results);
       const remainingIds = new Set(remaining.map((item) => item.id));
@@ -77,6 +88,10 @@ export function SyncView() {
       setPhase('idle');
     }
   };
+
+  const backupName = outcome?.backupDir
+    ? outcome.backupDir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? ''
+    : '';
 
   const copyRestoreCommand = async (): Promise<void> => {
     if (!outcome?.backupDir) return;
@@ -93,6 +108,7 @@ export function SyncView() {
     <Box>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {message && <Alert severity="info" sx={{ mb: 2 }}>{message}</Alert>}
+      {historyWarning && <Alert severity="warning" sx={{ mb: 2 }}>{historyWarning}</Alert>}
 
       {phase === 'done' && outcome ? (
         <Paper variant="outlined" sx={{ p: 2 }}>
@@ -127,7 +143,12 @@ export function SyncView() {
             <Button size="small" variant="outlined" onClick={() => void copyRestoreCommand()}>
               复制恢复命令
             </Button>
-            <Button size="small" onClick={() => { setPhase('idle'); setOutcome(null); }}>
+            {backupName && (
+              <Button size="small" variant="contained" onClick={() => setRestoreOpen(true)}>
+                恢复本次备份
+              </Button>
+            )}
+            <Button size="small" onClick={() => { setPhase('idle'); setOutcome(null); setRestoreOpen(false); }}>
               返回队列
             </Button>
           </Stack>
@@ -232,6 +253,15 @@ export function SyncView() {
           )}
         </>
       )}
+
+      <RestoreBackupDialog
+        open={restoreOpen}
+        backup={backupName ? { name: backupName } : null}
+        onClose={() => setRestoreOpen(false)}
+        onRestored={async () => {
+          await refreshIndex();
+        }}
+      />
     </Box>
   );
 }

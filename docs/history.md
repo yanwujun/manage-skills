@@ -22,6 +22,8 @@
 
 `sync apply` 写入成功的技能会追加 `cause: sync` 记录；`version bump` 写入后追加 `cause: bump` 记录。
 
+桌面端与 CLI 共用同一份历史：每次「扫描刷新」成功后按同样规则写 `cause: scan`；同步执行完成后先为 `created` / `updated` 的目标写入 `cause: sync`（`archived` / `skipped` / `failed` 不记录），再刷新索引，因此同一内容不会在随后的扫描中重复出现。历史文件或快照写入失败只在界面提示警告，不阻断扫描与同步结果。
+
 ## 查询
 
 ```bash

@@ -18,13 +18,19 @@ import BackupOutlined from '@mui/icons-material/BackupOutlined';
 import { listBackups, pruneDesktopBackups, type BackupInfo } from '../../api/backup';
 import { EmptyState } from '../../components/EmptyState';
 import { formatTime } from '../catalog/resource-format';
+import { RestoreBackupDialog } from './RestoreBackupDialog';
+
+interface BackupViewProps {
+  onIndexChanged?: () => void;
+}
 
 /** 备份管理：只读列表 + 预览后二次确认删除，保留份数默认 50（与 CLI 一致）。 */
-export function BackupView() {
+export function BackupView({ onIndexChanged }: BackupViewProps) {
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [keep, setKeep] = useState('50');
   const [preview, setPreview] = useState<PruneBackupsResult | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<BackupInfo | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -159,6 +165,14 @@ export function BackupView() {
                 <Typography variant="caption" color="text.secondary">
                   {backup.fileCount} 个文件
                 </Typography>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  sx={{ ml: 'auto' }}
+                  onClick={() => setRestoreTarget(backup)}
+                >
+                  恢复…
+                </Button>
               </Stack>
             ))}
           </Stack>
@@ -182,6 +196,16 @@ export function BackupView() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <RestoreBackupDialog
+        open={restoreTarget !== null}
+        backup={restoreTarget}
+        onClose={() => setRestoreTarget(null)}
+        onRestored={async () => {
+          await reload();
+          onIndexChanged?.();
+        }}
+      />
     </Stack>
   );
 }

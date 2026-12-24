@@ -1,5 +1,4 @@
 import {
-  addScanRoot,
   discoverInstances,
   buildSourceRecords,
   getSourcesConfig,
@@ -8,7 +7,6 @@ import {
   loadIndex,
   loadSourcesState,
   refreshIndex,
-  removeScanRoot,
   resolveScanRoots,
   scanInstances,
   scanReadOnlyResources,
@@ -22,17 +20,37 @@ import {
 import {
   appPaths,
   createDir,
+  listWslDistros,
   readDir,
   readFileBytes,
   readTextFile,
   realpath,
-  reloadScanRoots,
   removeDir,
   removeFile,
   statPath,
   writeFileAtomicBytes,
   writeTextFileAtomic,
 } from './fs';
+import type { FileStat as DesktopFileStat } from './fs';
+import {
+  historyStorageFor,
+  recordScanHistory,
+  recordSyncHistory,
+  type RecordHistoryResult,
+  type SyncHistoryQueueItem,
+  type SyncHistoryResult,
+} from '../features/history/record';
+
+function mapFileStat(stat: DesktopFileStat | null) {
+  if (!stat) return null;
+  return {
+    size: stat.size,
+    mtimeMs: stat.mtimeMs,
+    isFile: stat.isFile,
+    isDirectory: stat.isDirectory,
+    isSymbolicLink: stat.isSymlink,
+  };
+}
 
 /** 基于 Tauri 命令的 FileSystem 实现，供 core 引擎调用。 */
 export function createDesktopFs(): FileSystem {
@@ -40,15 +58,10 @@ export function createDesktopFs(): FileSystem {
     readFile: (path) => readFileBytes(path),
     readTextFile: (path) => readTextFile(path),
     async stat(path) {
-      const stat = await statPath(path);
-      if (!stat) return null;
-      return {
-        size: stat.size,
-        mtimeMs: stat.mtimeMs,
-        isFile: stat.isFile,
-        isDirectory: stat.isDirectory,
-        isSymbolicLink: stat.isSymlink,
-      };
+      return mapFileStat(await statPath(path));
+    },
+    async lstat(path) {
+      return mapFileStat(await statPath(path));
     },
     readDir: (path) => readDir(path),
     realpath: (path) => realpath(path),
@@ -60,32 +73,22 @@ export function createDesktopFs(): FileSystem {
   };
 }
 
-/** 添加扫描根：先写共享 config.json 的 scanRoots，再授权读取，保证 CLI 与桌面端一致。 */
-export async function addDesktopScanRoot(path: string): Promise<void> {
-  const paths = await appPaths();
-  await addScanRoot(
-    createDesktopFs(),
-    paths.config,
-    { path, agent: 'custom', label: '自定义扫描根' },
-    { caseInsensitive: true },
-  );
-  await reloadScanRoots();
-}
-
-/** 移除扫描根：同步删除共享 config.json 中的条目并刷新读授权。 */
-export async function removeDesktopScanRoot(path: string): Promise<void> {
-  const paths = await appPaths();
-  await removeScanRoot(createDesktopFs(), paths.config, path, { caseInsensitive: true });
-  await reloadScanRoots();
-}
-
 /** 扫描全部 agent 目录并刷新索引：先读既有索引，保留标签与 stale 元数据。 */
-export async function scanAndSaveIndex(): Promise<{ skills: SkillRecord[]; scanned: number }> {
+export async function scanAndSaveIndex(): Promise<{
+  skills: SkillRecord[];
+  scanned: number;
+  historyAdded?: number;
+  historyWarnings?: string[];
+}> {
   const paths = await appPaths();
   const fs = createDesktopFs();
+  const wslHomes = (await listWslDistros().catch(() => []))
+    .filter((distro) => distro.reachable)
+    .flatMap((distro) => distro.homes ?? []);
   const env: PlatformEnv = {
     platform: 'win32',
     homedir: paths.home,
+    wslHomes,
     pathExists: () => true,
   };
 
@@ -131,7 +134,50 @@ export async function scanAndSaveIndex(): Promise<{ skills: SkillRecord[]; scann
 
   const index = await refreshIndex(fs, paths.index, records);
 
-  return { skills: index.skills, scanned: records.length };
+  let historyAdded = 0;
+  const historyWarnings: string[] = [];
+  try {
+    const history = await recordScanHistory(
+      fs,
+      historyStorageFor(paths.manageSkillsDir, paths.history),
+      records,
+    );
+    historyAdded = history.added;
+    historyWarnings.push(...history.warnings);
+  } catch (error) {
+    historyWarnings.push(`扫描历史写入失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  return {
+    skills: index.skills,
+    scanned: records.length,
+    historyAdded,
+    ...(historyWarnings.length > 0 ? { historyWarnings } : {}),
+  };
+}
+
+/**
+ * 同步执行完成后写入 created/updated 目标的 cause: sync 历史。
+ * 失败只返回 warnings，不抛出，避免影响同步结果展示。
+ */
+export async function recordDesktopSyncHistory(
+  queue: readonly SyncHistoryQueueItem[],
+  results: readonly SyncHistoryResult[],
+): Promise<RecordHistoryResult> {
+  try {
+    const paths = await appPaths();
+    return await recordSyncHistory(
+      createDesktopFs(),
+      historyStorageFor(paths.manageSkillsDir, paths.history),
+      queue,
+      results,
+    );
+  } catch (error) {
+    return {
+      added: 0,
+      warnings: [`同步历史写入失败：${error instanceof Error ? error.message : String(error)}`],
+    };
+  }
 }
 
 /**

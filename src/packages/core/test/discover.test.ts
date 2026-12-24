@@ -35,6 +35,37 @@ describe('discoverInstances', () => {
     expect(list.filter((item) => item.os === 'windows-wsl-bridge')).toHaveLength(4);
   });
 
+  it('桌面端注入 WSL home：为每个 home 生成 os=wsl 的实例并按路径去重', () => {
+    const list = discoverInstances({
+      platform: 'win32',
+      homedir: 'C:\\Users\\dev',
+      wslHomes: [
+        '\\\\wsl$\\Ubuntu\\home\\dev',
+        '\\\\wsl$\\Ubuntu\\home\\dev',
+        '\\\\wsl$\\Ubuntu\\root',
+      ],
+      pathExists: existsAll,
+    });
+    const wsl = list.filter((item) => item.os === 'wsl');
+    expect(wsl).toHaveLength(8);
+    expect(wsl.filter((item) => item.os === 'wsl' && item.root.includes('\\home\\dev\\'))).toHaveLength(4);
+    expect(wsl.some((item) => item.root === '\\\\wsl$\\Ubuntu\\root\\.hermes\\skills')).toBe(true);
+    // 本机实例仍为 windows
+    expect(list.filter((item) => item.os === 'windows')).toHaveLength(4);
+  });
+
+  it('WSL home 下不存在的 Agent 目录被跳过', () => {
+    const list = discoverInstances({
+      platform: 'win32',
+      homedir: 'C:\\Users\\dev',
+      wslHomes: ['\\\\wsl$\\Ubuntu\\home\\dev'],
+      pathExists: (path) => path.startsWith('\\\\wsl$') && path.includes('.cursor'),
+    });
+    expect(list).toHaveLength(1);
+    expect(list[0]?.agent).toBe('cursor');
+    expect(list[0]?.os).toBe('wsl');
+  });
+
   it('只登记实际存在的目录', () => {
     const list = discoverInstances(linuxEnv({ pathExists: (path) => path.includes('.claude') }));
     expect(list).toHaveLength(1);

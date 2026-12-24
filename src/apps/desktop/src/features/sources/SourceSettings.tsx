@@ -18,7 +18,6 @@ import {
   getTargetRepoConfig,
   loadConfig,
   sourceIdFor,
-  updateTargetRepoConfig,
   type SourceConfig,
   type TargetRepoConfig,
 } from '@manage-skills/core';
@@ -32,6 +31,7 @@ import {
   pullDueSources,
   pullSource,
   removeSource,
+  saveTargetRepo,
   type SourceSummary,
 } from './service';
 
@@ -138,13 +138,9 @@ export function SourceSettings({ onIndexChanged }: SourceSettingsProps) {
 
   const onSaveTarget = async (): Promise<void> => {
     await run('target', async () => {
+      const saved = await saveTargetRepo(targetUrl, targetPath || undefined);
       const paths = await appPaths();
       const fs = createDesktopFs();
-      const saved = await updateTargetRepoConfig(fs, paths.config, {
-        url: targetUrl.trim(),
-        ...(targetPath.trim() ? { localPath: targetPath.trim() } : {}),
-      });
-      if (!saved) throw new Error('目标仓库 URL 非法');
       const resolved = await ensureTargetRepo(fs, desktopGitRunner, saved, paths.home);
       const status = await desktopGitRunner.status?.(resolved.root);
       setTarget(saved);

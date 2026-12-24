@@ -239,6 +239,16 @@ export default function App() {
     }
   };
 
+  const rescanAfterRestore = async (): Promise<void> => {
+    try {
+      const result = await scanAndSaveIndex();
+      setSkills(result.skills);
+      await refreshResources();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const resourceCounts = countReadOnlyResources(readOnlyResources);
   const counts: Partial<Record<ViewKey, number>> = {
     skills: skills.length,
@@ -506,7 +516,7 @@ export default function App() {
         ) : view === 'sync' ? (
           <SyncView />
         ) : view === 'backup' ? (
-          <BackupView />
+          <BackupView onIndexChanged={() => void rescanAfterRestore()} />
         ) : view === 'settings' ? (
           <SettingsView onIndexChanged={() => void load()} />
         ) : isReadOnlyView(view) ? (

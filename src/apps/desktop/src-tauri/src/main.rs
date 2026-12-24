@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod git_policy;
 mod path_policy;
 
 use std::fs;
@@ -170,6 +171,7 @@ struct FileStat {
 struct WslDistro {
     name: String,
     reachable: bool,
+    homes: Vec<String>,
 }
 
 /// `~/.manage-skills/desktop-settings.json`：仅保存用户通过「添加扫描根」授权的目录。
@@ -246,14 +248,20 @@ fn hub_granted(state: &AppState, path: &str) -> bool {
 }
 
 fn authorize_read(state: &AppState, path: &str) -> Result<(), String> {
-    if state.policy().can_read(path) || hub_granted(state, path) {
+    let policy = state.policy();
+    let normalized = normalize_str(path);
+    if !(policy.can_read(&normalized) || hub_granted(state, &normalized)) {
+        return Err(unauthorized(path));
+    }
+    let resolved = resolve_path(&normalized, &canonical_string);
+    if policy.can_read(&resolved) || hub_granted(state, &resolved) {
         Ok(())
     } else {
-        Err(unauthorized(path))
+        Err(format!("读取目标经链接指向授权范围之外，已拒绝：{path}"))
     }
 }
 
-/// 写入：文件必须可写（manage 目录内任意文件，或授权范围内的 SKILL.md），
+/// 写入：文件必须在写白名单内（manage 已知文件/同步备份等，或授权范围内的 SKILL.md），
 /// 目标本身不得是符号链接，且解析父目录链接后的真实位置仍须可写。
 fn authorize_write(state: &AppState, path: &str) -> Result<(), String> {
     let policy = state.policy();
@@ -271,8 +279,22 @@ fn authorize_write(state: &AppState, path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 创建目录：仅允许 `~/.manage-skills` 内（备份、索引、配置目录）。
+/// IPC 创建目录：仅允许 manage 内已知目录（备份/pre-restore/报告/向量/历史快照）。
 fn authorize_create_dir(state: &AppState, path: &str) -> Result<(), String> {
+    let policy = state.policy();
+    let normalized = normalize_str(path);
+    if !policy.can_create_dir(&normalized) {
+        return Err(unauthorized(path));
+    }
+    let resolved = resolve_path(&normalized, &canonical_string);
+    if !policy.can_create_dir(&resolved) {
+        return Err(format!("目录经链接指向授权范围之外，已拒绝：{path}"));
+    }
+    Ok(())
+}
+
+/// 内部目录创建（git 源缓存、目标仓库 clone）：沿用宽目录授权，仅供受控内部命令调用。
+fn authorize_internal_create_dir(state: &AppState, path: &str) -> Result<(), String> {
     let policy = state.policy();
     let normalized = normalize_str(path);
     if !policy.can_write_dir(&normalized) {
@@ -280,6 +302,25 @@ fn authorize_create_dir(state: &AppState, path: &str) -> Result<(), String> {
     }
     let resolved = resolve_path(&normalized, &canonical_string);
     if !policy.can_write_dir(&resolved) {
+        return Err(format!("目录经链接指向授权范围之外，已拒绝：{path}"));
+    }
+    Ok(())
+}
+
+/// 删除目录：仅允许 `backups/<同步时间戳>`，拒绝符号链接与越界路径。
+fn authorize_remove_dir(state: &AppState, path: &str) -> Result<(), String> {
+    let policy = state.policy();
+    let normalized = normalize_str(path);
+    if !policy.can_remove_dir(&normalized) {
+        return Err(format!("仅允许删除同步备份目录：{path}"));
+    }
+    if is_symlink(path) {
+        return Err(format!("拒绝删除符号链接目录：{path}"));
+    }
+    let resolved = canonical_string(path)
+        .map(|real| normalize_str(&real))
+        .unwrap_or_else(|| normalized.clone());
+    if !policy.can_remove_dir(&resolved) {
         return Err(format!("目录经链接指向授权范围之外，已拒绝：{path}"));
     }
     Ok(())
@@ -425,19 +466,165 @@ fn app_paths(state: State<AppState>) -> serde_json::Value {
     })
 }
 
-#[tauri::command]
-fn allow_root(path: String, state: State<AppState>) -> Result<(), String> {
-    if !Path::new(&path).is_dir() {
+fn config_json_path(home: &Path) -> PathBuf {
+    home.join(MANAGE_DIR).join("config.json")
+}
+
+fn scan_roots_signature(value: Option<&serde_json::Value>) -> String {
+    match value {
+        Some(serde_json::Value::Array(items)) => {
+            serde_json::to_string(items).unwrap_or_else(|_| "[]".to_string())
+        }
+        _ => "[]".to_string(),
+    }
+}
+
+fn config_file_scan_roots_signature(home: &Path) -> String {
+    fs::read_to_string(config_json_path(home))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .map(|value| scan_roots_signature(value.get("scanRoots")))
+        .unwrap_or_else(|| "[]".to_string())
+}
+
+/// `config.json` 的 `scanRoots` 只能由 Rust 原生授权命令修改；其它字段允许 core 读改写保留。
+fn ensure_config_scan_roots_unchanged(state: &AppState, content: &[u8]) -> Result<(), String> {
+    let new_value: serde_json::Value = serde_json::from_slice(content)
+        .map_err(|_| "config.json 写入内容不是有效 JSON，已拒绝写入".to_string())?;
+    let new_signature = scan_roots_signature(new_value.get("scanRoots"));
+    let old_signature = config_file_scan_roots_signature(&state.home);
+    if new_signature != old_signature {
+        return Err("scanRoots 只能通过扫描根授权命令修改，已拒绝写入 config.json".to_string());
+    }
+    Ok(())
+}
+
+fn is_config_target(state: &AppState, path: &str) -> bool {
+    let normalized = normalize_str(path);
+    let config = normalize_str(&config_json_path(&state.home).to_string_lossy());
+    let settings = normalize_str(&state.settings_path.to_string_lossy());
+    normalized.eq_ignore_ascii_case(&config) || normalized.eq_ignore_ascii_case(&settings)
+}
+
+fn read_or_init_config(home: &Path) -> Result<serde_json::Value, String> {
+    match fs::read_to_string(config_json_path(home)) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map_err(|error| format!("config.json 解析失败，已取消修改以保护原文件：{error}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(serde_json::json!({}))
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn persist_config_value(home: &Path, value: &serde_json::Value) -> Result<(), String> {
+    let content = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
+    atomic_write(&config_json_path(home), &format!("{content}\n"))
+}
+
+fn add_scan_root_to_config(home: &Path, normalized: &str) -> Result<(), String> {
+    let mut value = read_or_init_config(home)?;
+    let Some(object) = value.as_object_mut() else {
+        return Err("config.json 顶层必须是对象".to_string());
+    };
+    let entry = object
+        .entry("scanRoots")
+        .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+    let Some(items) = entry.as_array_mut() else {
+        return Err("config.json 的 scanRoots 必须是数组".to_string());
+    };
+    let exists = items.iter().any(|item| {
+        item.get("path")
+            .and_then(|path| path.as_str())
+            .map(|path| normalize_str(path).eq_ignore_ascii_case(normalized))
+            .unwrap_or(false)
+    });
+    if !exists {
+        items.push(serde_json::json!({
+            "path": normalized,
+            "agent": "custom",
+            "label": "自定义扫描根"
+        }));
+        persist_config_value(home, &value)?;
+    }
+    Ok(())
+}
+
+fn remove_scan_root_from_config(home: &Path, normalized: &str) -> Result<bool, String> {
+    if !config_json_path(home).exists() {
+        return Ok(false);
+    }
+    let mut value = read_or_init_config(home)?;
+    let Some(object) = value.as_object_mut() else {
+        return Err("config.json 顶层必须是对象".to_string());
+    };
+    let Some(items) = object.get_mut("scanRoots").and_then(|item| item.as_array_mut()) else {
+        return Ok(false);
+    };
+    let before = items.len();
+    items.retain(|item| {
+        item.get("path")
+            .and_then(|path| path.as_str())
+            .map(|path| !normalize_str(path).eq_ignore_ascii_case(normalized))
+            .unwrap_or(true)
+    });
+    let removed = items.len() != before;
+    if removed {
+        persist_config_value(home, &value)?;
+    }
+    Ok(removed)
+}
+
+fn add_scan_root_internal(path: &str, state: &AppState) -> Result<String, String> {
+    if !Path::new(path).is_dir() {
         return Err(format!("目录不存在或不是文件夹：{path}"));
     }
-    let real = canonical_string(&path).unwrap_or_else(|| path.clone());
+    let real = canonical_string(path).unwrap_or_else(|| path.to_string());
     let normalized = normalize_str(&real);
-    update_user_roots(&state, |roots| {
-        if !roots.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
-            roots.push(normalized.clone());
+    let had_user = state
+        .user_roots
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|item| item.eq_ignore_ascii_case(&normalized));
+    if !had_user {
+        update_user_roots(state, |roots| {
+            if !roots.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
+                roots.push(normalized.clone());
+            }
+            Ok(())
+        })?;
+    }
+    if let Err(error) = add_scan_root_to_config(&state.home, &normalized) {
+        if !had_user {
+            let _ = update_user_roots(state, |roots| {
+                remove_root_from(roots, &normalized);
+                Ok(())
+            });
         }
-        Ok(())
-    })
+        return Err(error);
+    }
+    let mut scan_roots = state.scan_roots.lock().unwrap();
+    if !scan_roots.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
+        scan_roots.push(normalized.clone());
+    }
+    Ok(normalized)
+}
+
+/// 通过系统原生目录对话框授权扫描根；渲染层不能自行指定任意目录。
+#[tauri::command]
+async fn pick_scan_root(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().blocking_pick_folder();
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path = file_path
+        .into_path()
+        .map_err(|error| format!("无法解析所选目录：{error}"))?
+        .to_string_lossy()
+        .into_owned();
+    Ok(Some(add_scan_root_internal(&path, &state)?))
 }
 
 #[tauri::command]
@@ -445,25 +632,36 @@ fn list_allowed_roots(state: State<AppState>) -> Vec<String> {
     state.allowed_roots()
 }
 
-/// 仅允许移除用户添加的扫描根；默认 Agent 目录不可移除。
+/// 仅允许移除用户添加的扫描根；同步更新桌面授权与共享 config.json。
 #[tauri::command]
-fn remove_root(path: String, state: State<AppState>) -> Result<(), String> {
+fn remove_scan_root(path: String, state: State<AppState>) -> Result<(), String> {
     let target = normalize_str(&path);
-    let config_has = state
+    let has_user = state
+        .user_roots
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|root| root.eq_ignore_ascii_case(&target));
+    let has_scan = state
         .scan_roots
         .lock()
         .unwrap()
         .iter()
         .any(|root| root.eq_ignore_ascii_case(&target));
-    update_user_roots(&state, |roots| {
-        let removed = remove_root_from(roots, &path);
-        if !removed && !config_has {
-            return Err(format!("仅可移除用户添加的扫描根：{path}"));
-        }
-        Ok(())
-    })?;
-    if config_has {
-        remove_root_from(&mut state.scan_roots.lock().unwrap(), &path);
+    let config_removed = remove_scan_root_from_config(&state.home, &target)?;
+    if !has_user && !has_scan && !config_removed {
+        return Err(format!("仅可移除用户添加的扫描根：{path}"));
+    }
+    if has_user {
+        update_user_roots(&state, |roots| {
+            if !remove_root_from(roots, &target) {
+                return Err(format!("仅可移除用户添加的扫描根：{path}"));
+            }
+            Ok(())
+        })?;
+    }
+    if has_scan || config_removed {
+        remove_root_from(&mut state.scan_roots.lock().unwrap(), &target);
     }
     Ok(())
 }
@@ -630,17 +828,56 @@ fn reveal_in_folder(path: String, state: State<AppState>) -> Result<(), String> 
     Ok(())
 }
 
+fn wsl_homes_for(distro_path: &Path) -> Vec<String> {
+    let mut homes: Vec<String> = Vec::new();
+    if let Ok(entries) = fs::read_dir(distro_path.join("home")) {
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                let path = entry.path().to_string_lossy().into_owned();
+                if !homes.iter().any(|item| item.eq_ignore_ascii_case(&path)) {
+                    homes.push(path);
+                }
+            }
+        }
+    }
+    let root = distro_path.join("root");
+    if root.is_dir() {
+        let path = root.to_string_lossy().into_owned();
+        if !homes.iter().any(|item| item.eq_ignore_ascii_case(&path)) {
+            homes.push(path);
+        }
+    }
+    homes.sort_by(|a, b| a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()));
+    homes
+}
+
 #[tauri::command]
 fn list_wsl_distros() -> Vec<WslDistro> {
-    let mut result = Vec::new();
-    if let Ok(entries) = fs::read_dir("\\\\wsl$") {
+    let mut result: Vec<WslDistro> = Vec::new();
+    for prefix in ["\\\\wsl$\\", "\\\\wsl.localhost\\"] {
+        let Ok(entries) = fs::read_dir(prefix) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             let reachable = entry.path().is_dir();
-            result.push(WslDistro { name, reachable });
+            let homes = if reachable { wsl_homes_for(&entry.path()) } else { Vec::new() };
+            if let Some(existing) = result.iter_mut().find(|item| item.name.eq_ignore_ascii_case(&name)) {
+                existing.reachable = existing.reachable || reachable;
+                // 两个 UNC 前缀指向同一发行版时只保留首个前缀的 home，避免重复实例
+                if existing.homes.is_empty() {
+                    existing.homes = homes;
+                }
+            } else {
+                result.push(WslDistro {
+                    name,
+                    reachable,
+                    homes,
+                });
+            }
         }
     }
-    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
     result
 }
 
@@ -651,6 +888,9 @@ fn write_text_file_atomic(
     state: State<AppState>,
 ) -> Result<(), String> {
     authorize_write(&state, &path)?;
+    if is_config_target(&state, &path) {
+        ensure_config_scan_roots_unchanged(&state, content.as_bytes())?;
+    }
     atomic_write(Path::new(&path), &content)
 }
 
@@ -661,6 +901,9 @@ fn write_file_atomic_bytes(
     state: State<AppState>,
 ) -> Result<(), String> {
     authorize_write(&state, &path)?;
+    if is_config_target(&state, &path) {
+        ensure_config_scan_roots_unchanged(&state, &content)?;
+    }
     atomic_write_bytes(Path::new(&path), &content)
 }
 
@@ -672,6 +915,10 @@ fn write_text_file_exclusive(
 ) -> Result<bool, String> {
     use std::io::Write;
     authorize_write(&state, &path)?;
+    let policy = state.policy();
+    if !policy.can_exclusive_lock(&normalize_str(&path)) {
+        return Err(format!("独占创建仅允许同步执行锁，已拒绝：{path}"));
+    }
     let target = Path::new(&path);
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -692,14 +939,7 @@ fn write_text_file_exclusive(
 
 #[tauri::command]
 fn remove_dir(path: String, state: State<AppState>) -> Result<(), String> {
-    authorize_remove(&state, &path)?;
-    let home = state.home.to_string_lossy().to_string();
-    let manage_root = normalize_str(&join(&normalize_str(&home), MANAGE_DIR));
-    let normalized = normalize_str(&path);
-    if !path_policy::is_under(&normalized, &manage_root) || normalized.eq_ignore_ascii_case(&manage_root)
-    {
-        return Err(format!("仅允许删除 ~/.manage-skills 内的子目录：{path}"));
-    }
+    authorize_remove_dir(&state, &path)?;
     match fs::remove_dir_all(&path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -713,9 +953,14 @@ fn grant_hub_dir(path: String, state: State<AppState>) -> Result<(), String> {
     if !Path::new(&normalized).is_dir() {
         return Err(format!("目录不存在：{path}"));
     }
+    let real = canonical_string(&normalized)
+        .map(|item| normalize_str(&item))
+        .unwrap_or_else(|| normalized.clone());
     let mut grants = state.hub_grants.lock().unwrap();
-    if !grants.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
-        grants.push(normalized);
+    for item in [normalized, real] {
+        if !grants.iter().any(|grant| grant.eq_ignore_ascii_case(&item)) {
+            grants.push(item);
+        }
     }
     Ok(())
 }
@@ -729,6 +974,9 @@ fn create_dir(path: String, state: State<AppState>) -> Result<(), String> {
 #[tauri::command]
 fn copy_file(from: String, to: String, state: State<AppState>) -> Result<(), String> {
     authorize_read(&state, &from)?;
+    if is_config_target(&state, &to) {
+        return Err(format!("禁止用复制命令覆盖配置文件：{to}"));
+    }
     authorize_write(&state, &to)?;
     if let Some(parent) = Path::new(&to).parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -755,12 +1003,12 @@ const TRANSLATION_WRITE_MAX_BYTES: usize = 20 * 1024 * 1024;
 /// 不把任意目录加入扫描根，也不扩大常规读写范围。
 fn translation_granted(state: &AppState, path: &str) -> bool {
     let normalized = normalize_str(path);
-    state
-        .translation_grants
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|item| item.eq_ignore_ascii_case(&normalized))
+    let grants = state.translation_grants.lock().unwrap();
+    if !grants.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
+        return false;
+    }
+    let resolved = resolve_path(&normalized, &canonical_string);
+    grants.iter().any(|item| item.eq_ignore_ascii_case(&resolved))
 }
 
 #[tauri::command]
@@ -775,9 +1023,20 @@ fn grant_translation_file(path: String, state: State<AppState>) -> Result<(), St
     if !parent.is_dir() {
         return Err(format!("目录不存在：{}", parent.display()));
     }
+    // 只记录「真实父目录 + 文件名」别名，文件自身为链接时解析结果会偏离别名而被拒绝。
+    let parent_real = canonical_string(&parent.to_string_lossy())
+        .map(|item| normalize_str(&item))
+        .unwrap_or_else(|| normalize_str(&parent.to_string_lossy()));
+    let name = Path::new(&normalized)
+        .file_name()
+        .map(|item| item.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("路径无效：{path}"))?;
+    let alias = join(&parent_real, &name);
     let mut grants = state.translation_grants.lock().unwrap();
-    if !grants.iter().any(|item| item.eq_ignore_ascii_case(&normalized)) {
-        grants.push(normalized);
+    for item in [normalized, alias] {
+        if !grants.iter().any(|grant| grant.eq_ignore_ascii_case(&item)) {
+            grants.push(item);
+        }
     }
     Ok(())
 }
@@ -785,7 +1044,7 @@ fn grant_translation_file(path: String, state: State<AppState>) -> Result<(), St
 #[tauri::command]
 fn read_translation_file(path: String, state: State<AppState>) -> Result<String, String> {
     if !translation_granted(&state, &path) {
-        return Err(unauthorized(&path));
+        return Err(format!("译文文件未授权或经链接指向授权范围之外：{path}"));
     }
     let meta = fs::metadata(&path).map_err(|error| error.to_string())?;
     if !meta.is_file() {
@@ -805,7 +1064,7 @@ fn write_translation_file(
     state: State<AppState>,
 ) -> Result<(), String> {
     if !translation_granted(&state, &path) {
-        return Err(unauthorized(&path));
+        return Err(format!("译文文件未授权或经链接指向授权范围之外：{path}"));
     }
     if content.len() > TRANSLATION_WRITE_MAX_BYTES {
         return Err("译文内容超过 20 MB".to_string());
@@ -831,7 +1090,7 @@ fn authorize_source_cache(state: &AppState, path: &str) -> Result<(), String> {
     if !is_under_manage_subdir(path, &home, "cache/sources") {
         return Err(format!("源缓存路径必须在 ~/.manage-skills/cache/sources 下：{path}"));
     }
-    authorize_create_dir(state, path)
+    authorize_internal_create_dir(state, path)
 }
 
 fn authorize_target_clone(state: &AppState, path: &str) -> Result<(), String> {
@@ -842,21 +1101,13 @@ fn authorize_target_clone(state: &AppState, path: &str) -> Result<(), String> {
             return Err(format!("目标仓库路径必须在 ~/.manage-skills 下：{path}"));
         }
     }
-    authorize_create_dir(state, path)
-}
-
-fn is_safe_rev(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && !value.starts_with('-')
-        && value
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '^' | '~' | '/'))
+    authorize_internal_create_dir(state, path)
 }
 
 fn run_git(args: &[String]) -> Result<std::process::Output, String> {
     let output = Command::new("git")
         .args(args)
+        .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git")
         .output()
         .map_err(|error| format!("无法执行 git：{error}"))?;
     if output.status.success() {
@@ -873,8 +1124,8 @@ fn run_git(args: &[String]) -> Result<std::process::Output, String> {
 
 #[tauri::command]
 fn git_source_clone(url: String, dir: String, state: State<AppState>) -> Result<(), String> {
-    if url.trim().is_empty() {
-        return Err("git 地址不能为空".to_string());
+    if !git_policy::is_allowed_git_url(&url) {
+        return Err("git 地址不合法（仅支持 https/http/ssh/git 或 git@host:path，不允许 file 协议）".to_string());
     }
     authorize_source_cache(&state, &dir)?;
     if Path::new(&dir).exists() {
@@ -924,7 +1175,7 @@ fn git_source_diff(
     state: State<AppState>,
 ) -> Result<Vec<String>, String> {
     authorize_source_cache(&state, &dir)?;
-    if !is_safe_rev(&from) || !is_safe_rev(&to) {
+    if !git_policy::is_safe_rev(&from) || !git_policy::is_safe_rev(&to) {
         return Err("非法的 revision 参数".to_string());
     }
     let output = run_git(&[
@@ -934,6 +1185,7 @@ fn git_source_diff(
         "--name-only".to_string(),
         from,
         to,
+        "--".to_string(),
     ])?;
     Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
@@ -942,9 +1194,21 @@ fn git_source_diff(
         .collect())
 }
 
+fn authorize_git_status(state: &AppState, path: &str) -> Result<(), String> {
+    let home = state.home.to_string_lossy();
+    let normalized = normalize_str(path);
+    if is_under_manage_subdir(&normalized, &home, "cache/sources")
+        || is_under_manage_subdir(&normalized, &home, "target")
+    {
+        authorize_read(state, &normalized)
+    } else {
+        Err(format!("git_status 仅允许源缓存或目标仓库目录：{path}"))
+    }
+}
+
 #[tauri::command]
 fn git_status(dir: String, state: State<AppState>) -> Result<GitStatus, String> {
-    authorize_read(&state, &dir)?;
+    authorize_git_status(&state, &dir)?;
     let branch = run_git(&[
         "-C".to_string(),
         dir.clone(),
@@ -1072,9 +1336,9 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             app_paths,
-            allow_root,
+            pick_scan_root,
             list_allowed_roots,
-            remove_root,
+            remove_scan_root,
             reload_scan_roots,
             read_dir,
             realpath,

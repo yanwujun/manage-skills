@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { resolveHub, scanHub, type GitRunner } from '../src/index.js';
+import { isRemoteHub, resolveHub, scanHub, type GitRunner } from '../src/index.js';
 import { createNodeFs } from './helpers/node-fs.js';
 
 const run = promisify(execFile);
@@ -83,5 +83,37 @@ describe('远程 hub 访问', () => {
     const result = await resolveHub(createNodeFs(), workDir, { cacheDir: join(workDir, 'x') });
     expect(result.cloned).toBe(false);
     expect(result.root).toBe(workDir);
+  });
+
+  it('非法远程地址不判定为远程 hub', () => {
+    expect(isRemoteHub('ext::sh -c id')).toBe(false);
+    expect(isRemoteHub('foo://host/repo')).toBe(false);
+    expect(isRemoteHub('--upload-pack=x')).toBe(false);
+    expect(isRemoteHub('https://github.com/you/skills.git')).toBe(true);
+    expect(isRemoteHub('git@github.com:you/skills.git')).toBe(true);
+    expect(isRemoteHub(pathToFileURL(bareRepo).href)).toBe(true);
+  });
+
+  it('非法 hub 地址按本地目录报错且不调用 git', async () => {
+    let calls = 0;
+    const spyGit: GitRunner = {
+      async clone() {
+        calls += 1;
+        throw new Error('不应调用 git clone');
+      },
+      async pull() {
+        calls += 1;
+        throw new Error('不应调用 git pull');
+      },
+    };
+    for (const bad of ['ext::sh -c id', 'foo://host/repo', '--upload-pack=x']) {
+      await expect(
+        resolveHub(createNodeFs(), bad, {
+          cacheDir: join(workDir, 'cache-bad'),
+          git: spyGit,
+        }),
+      ).rejects.toThrow('hub 目录不存在');
+    }
+    expect(calls).toBe(0);
   });
 });

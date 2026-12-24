@@ -29,6 +29,7 @@ export interface FileStat {
 export interface WslDistro {
   name: string;
   reachable: boolean;
+  homes?: string[];
 }
 
 export interface AppPaths {
@@ -45,9 +46,11 @@ export interface AppPaths {
 }
 
 export const appPaths = (): Promise<AppPaths> => invoke<AppPaths>('app_paths');
-export const allowRoot = (path: string): Promise<void> => invoke('allow_root', { path });
+/** 通过系统原生目录对话框选择并授权扫描根；取消返回 null。 */
+export const pickScanRoot = (): Promise<string | null> => invoke<string | null>('pick_scan_root');
 export const listAllowedRoots = (): Promise<string[]> => invoke<string[]>('list_allowed_roots');
-export const removeRoot = (path: string): Promise<void> => invoke('remove_root', { path });
+/** 移除已授权扫描根（同时更新桌面授权配置与共享 config.json）。 */
+export const removeScanRoot = (path: string): Promise<void> => invoke('remove_scan_root', { path });
 /** 重新读取 config.json 的 scanRoots，使共享扫描根立即参与读授权。 */
 export const reloadScanRoots = (): Promise<void> => invoke('reload_scan_roots');
 export const readDir = (path: string): Promise<FsEntry[]> => invoke('read_dir', { path });

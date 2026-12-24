@@ -147,6 +147,120 @@ pub fn is_wsl_agent_path(path: &str) -> bool {
     }
 }
 
+/// `path` 位于 manage 目录下时返回其后续路径段（空表示 manage 根本身）。
+fn manage_segments<'a>(path: &'a str, manage_dir: &str) -> Option<Vec<&'a str>> {
+    if !is_under(path, manage_dir) {
+        return None;
+    }
+    let root = manage_dir.trim_end_matches('\\');
+    let rest = path.get(root.len()..)?.trim_start_matches('\\');
+    if rest.is_empty() {
+        return Some(Vec::new());
+    }
+    Some(rest.split('\\').filter(|part| !part.is_empty()).collect())
+}
+
+/// 与 core `isSyncBackupName` 一致：以 `YYYY-MM-DD` / `YYYY_MM_DD` / `YYYYMMDD` 开头。
+pub fn is_sync_backup_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let digit = |index: usize| bytes.get(index).map(|b| b.is_ascii_digit()).unwrap_or(false);
+    if !(digit(0) && digit(1) && digit(2) && digit(3)) {
+        return false;
+    }
+    let mut index = 4;
+    if matches!(bytes.get(index), Some(b'-') | Some(b'_')) {
+        index += 1;
+    }
+    if !(digit(index) && digit(index + 1)) {
+        return false;
+    }
+    index += 2;
+    if matches!(bytes.get(index), Some(b'-') | Some(b'_')) {
+        index += 1;
+    }
+    digit(index) && digit(index + 1)
+}
+
+/// 单段安全文件名：无路径分隔符、无 Windows 保留字符、非 `.`/`..`。
+fn is_safe_segment(segment: &str) -> bool {
+    if segment.is_empty() || segment == "." || segment == ".." || segment.ends_with('.') || segment.ends_with(' ') {
+        return false;
+    }
+    segment
+        .chars()
+        .all(|ch| !ch.is_control() && !matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+}
+
+fn is_hex_hash_file(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".md") else {
+        return false;
+    };
+    stem.len() == 64 && stem.chars().all(|ch| ch.is_ascii_hexdigit())
+}
+
+fn is_allowed_root_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "config.json"
+            | "index.json"
+            | "sources-state.json"
+            | "audit-suppressions.json"
+            | "translations.json"
+            | "insight-stopwords.json"
+            | "promotions.json"
+            | "similarity.json"
+            | "history.jsonl"
+    )
+}
+
+/// manage 内允许 IPC 写入的文件。
+pub fn is_allowed_manage_file(path: &str, manage_dir: &str) -> bool {
+    let normalized = normalize_str(path);
+    let Some(segments) = manage_segments(&normalized, manage_dir) else {
+        return false;
+    };
+    match segments.as_slice() {
+        [file] => is_allowed_root_file(file),
+        ["backups", ".lock"] => true,
+        ["backups", backup, file] => {
+            is_sync_backup_name(backup) && is_safe_segment(file)
+        }
+        ["backups", backup, "pre-restore", stamp, file] => {
+            is_sync_backup_name(backup) && is_sync_backup_name(stamp) && is_safe_segment(file)
+        }
+        ["reports", file] => {
+            let lower = file.to_ascii_lowercase();
+            is_safe_segment(file)
+                && lower.starts_with("hub-diff-")
+                && (lower.ends_with(".md") || lower.ends_with(".json"))
+        }
+        ["vectors", file] => {
+            is_safe_segment(file) && !file.starts_with('.') && file.to_ascii_lowercase().ends_with(".jsonl")
+        }
+        ["blobs", file] => is_safe_segment(file) && is_hex_hash_file(file),
+        _ => false,
+    }
+}
+
+/// manage 内允许 IPC `create_dir` 的目录（含 manage 根）。
+pub fn is_allowed_manage_dir(path: &str, manage_dir: &str) -> bool {
+    let normalized = normalize_str(path);
+    let Some(segments) = manage_segments(&normalized, manage_dir) else {
+        return false;
+    };
+    match segments.as_slice() {
+        [] => true,
+        ["backups"] | ["reports"] | ["vectors"] | ["blobs"] => true,
+        ["backups", backup] => is_sync_backup_name(backup),
+        ["backups", backup, "pre-restore"] => is_sync_backup_name(backup),
+        ["backups", backup, "pre-restore", stamp] => {
+            is_sync_backup_name(backup) && is_sync_backup_name(stamp)
+        }
+        _ => false,
+    }
+}
+
 /// 读写授权策略。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Policy {
@@ -195,15 +309,50 @@ impl Policy {
         self.manage_dirs.iter().any(|dir| is_under(&normalized, dir))
     }
 
-    /// 文件写/删授权：`~/.manage-skills` 内任意文件，或读授权范围内名为 `SKILL.md` 的文件；
-    /// `cache/sources` 等只读目录永远拒绝写入/删除。
+    /// 文件写/删授权：
+    /// - `~/.manage-skills` 内仅放行已知状态文件、同步备份、报告、向量与历史快照；
+    /// - 读授权范围内名为 `SKILL.md` 的文件；
+    /// - `cache/sources` 等只读目录永远拒绝写入/删除。
     pub fn can_write(&self, path: &str) -> bool {
         let normalized = normalize_str(path);
         if self.read_only_dirs.iter().any(|dir| is_under(&normalized, dir)) {
             return false;
         }
-        self.can_write_dir(&normalized)
-            || (self.can_read(&normalized) && eq_ci(file_name(&normalized), SKILL_FILE))
+        if self.manage_dirs.iter().any(|dir| is_under(&normalized, dir)) {
+            return self
+                .manage_dirs
+                .iter()
+                .any(|dir| is_allowed_manage_file(&normalized, dir));
+        }
+        self.can_read(&normalized) && eq_ci(file_name(&normalized), SKILL_FILE)
+    }
+
+    /// IPC `create_dir` 授权：仅允许 manage 根及已知子目录（备份/pre-restore/报告/向量/历史快照）。
+    pub fn can_create_dir(&self, path: &str) -> bool {
+        let normalized = normalize_str(path);
+        self.manage_dirs
+            .iter()
+            .any(|dir| is_allowed_manage_dir(&normalized, dir))
+    }
+
+    /// IPC `remove_dir` 授权：仅允许同步备份目录本身（`backups/<同步时间戳>`）。
+    pub fn can_remove_dir(&self, path: &str) -> bool {
+        let normalized = normalize_str(path);
+        self.manage_dirs.iter().any(|dir| {
+            manage_segments(&normalized, dir)
+                .map(|segments| segments.len() == 2 && eq_ci(segments[0], "backups") && is_sync_backup_name(segments[1]))
+                .unwrap_or(false)
+        })
+    }
+
+    /// 独占创建文件：仅允许同步执行锁 `backups/.lock`。
+    pub fn can_exclusive_lock(&self, path: &str) -> bool {
+        let normalized = normalize_str(path);
+        self.manage_dirs.iter().any(|dir| {
+            manage_segments(&normalized, dir)
+                .map(|segments| segments.len() == 2 && eq_ci(segments[0], "backups") && eq_ci(segments[1], ".lock"))
+                .unwrap_or(false)
+        })
     }
 
     /// 把每个授权根（及 `~/.manage-skills`）的真实路径也纳入授权集合。
@@ -230,10 +379,20 @@ impl Policy {
             let source_cache = join(&join(manage, "cache"), "sources");
             push_unique(&mut read_only_dirs, source_cache);
         }
+        // `.claude.json` 跟随主目录真实位置（主目录本身可能是链接/联接），
+        // 但不把文件自身的链接目标纳入白名单，避免链接越界读取。
+        let mut read_files = self.read_files.clone();
+        for file in &self.read_files {
+            if let Some((parent, name)) = split_parent(file) {
+                if let Some(real) = canonicalize(&parent) {
+                    push_unique(&mut read_files, join(&normalize_str(&real), &name));
+                }
+            }
+        }
         Policy {
             roots,
             manage_dirs,
-            read_files: self.read_files.clone(),
+            read_files,
             read_only_dirs,
         }
     }
@@ -372,11 +531,71 @@ mod tests {
     }
 
     #[test]
-    fn write_allows_any_file_under_manage_dir() {
+    fn write_allows_only_whitelisted_files_under_manage_dir() {
         let policy = Policy::new(HOME, &[]);
         assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\index.json"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\history.jsonl"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\blobs\\0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\.lock"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z\\0-claude-skill-SKILL.md"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z\\pre-restore\\2026-12-24_17-25-00\\0-skill-SKILL.md"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\reports\\hub-diff-2026-12-24T17-25-00-123Z.md"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\vectors\\local-model-384.jsonl"));
+
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\desktop-settings.json"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\target\\repo\\SKILL.md"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\.git\\config"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\cache\\x.json"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\plans\\plan-1.json"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\unknown.json"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\promote-123\\x"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z\\..\\escape.json"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z\\x\\SKILL.md"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\reports\\other.md"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\vectors\\..\\desktop-settings.json"));
+        assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\blobs\\bad.md"));
+
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills"));
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\backups"));
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z"));
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z\\pre-restore"));
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z\\pre-restore\\2026-12-24_17-25-00"));
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\reports"));
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\vectors"));
+        assert!(policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\blobs"));
+        assert!(!policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\cache\\sources\\x"));
+        assert!(!policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\target\\x"));
+        assert!(!policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\backups\\promote-1"));
+        assert!(!policy.can_create_dir("C:\\Users\\dev\\.manage-skills\\plans"));
+
+        assert!(policy.can_remove_dir("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24T17-25-00-123Z"));
+        assert!(!policy.can_remove_dir("C:\\Users\\dev\\.manage-skills\\backups"));
+        assert!(!policy.can_remove_dir("C:\\Users\\dev\\.manage-skills\\backups\\promote-1"));
+        assert!(!policy.can_remove_dir("C:\\Users\\dev\\.manage-skills\\reports"));
+
+        assert!(policy.can_exclusive_lock("C:\\Users\\dev\\.manage-skills\\backups\\.lock"));
+        assert!(!policy.can_exclusive_lock("C:\\Users\\dev\\.manage-skills\\index.json"));
+
         assert!(policy.can_write_dir("C:\\Users\\dev\\.manage-skills\\backups\\2026"));
         assert!(!policy.can_write_dir("C:\\Users\\dev\\.claude\\skills"));
+    }
+
+    #[test]
+    fn read_files_alias_tracks_parent_not_file_symlink() {
+        let canon = |p: &str| {
+            if p.eq_ignore_ascii_case("C:\\Users\\dev") {
+                Some("D:\\real-home".to_string())
+            } else if p.eq_ignore_ascii_case("C:\\Users\\dev\\.claude.json") {
+                Some("E:\\secret\\outside.json".to_string())
+            } else {
+                None
+            }
+        };
+        let aliased = Policy::new(HOME, &[]).with_aliases(&canon);
+        // 主目录本身是链接时，真实位置下的 .claude.json 仍可读
+        assert!(aliased.can_read("D:\\real-home\\.claude.json"));
+        // .claude.json 自身是指向外部文件的链接时，外部目标不在白名单中
+        assert!(!aliased.can_read("E:\\secret\\outside.json"));
     }
 
     #[test]
@@ -389,7 +608,7 @@ mod tests {
         assert!(!policy.can_write("C:\\Users\\dev\\.manage-skills\\cache\\sources"));
         // clone/pull 的目录创建走 authorize_source_cache（can_write_dir），仍被允许
         assert!(policy.can_write_dir("C:\\Users\\dev\\.manage-skills\\cache\\sources\\src-a"));
-        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24\\x\\SKILL.md"));
+        assert!(policy.can_write("C:\\Users\\dev\\.manage-skills\\backups\\2026-12-24\\0-src-SKILL.md"));
 
         let canon = |p: &str| {
             if p.eq_ignore_ascii_case("C:\\Users\\dev\\.manage-skills") {

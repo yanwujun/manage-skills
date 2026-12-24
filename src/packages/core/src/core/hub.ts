@@ -3,6 +3,7 @@ import { filterActiveRecords } from './records.js';
 import { sha256Hex } from '../utils/sha256.js';
 import { isValidUtf8, utf8Decode } from '../utils/encoding.js';
 import { joinPath, baseName } from '../utils/path.js';
+import { isValidGitUrl } from '../storage/config-store.js';
 import type { FileSystemReader } from '../utils/fs.js';
 import type { AgentId, SkillRecord } from '../types/index.js';
 
@@ -237,9 +238,9 @@ export async function buildHubDiff(
   };
 }
 
-/** 远程 hub 判定：带协议前缀或以 git@ 开头。 */
+/** 远程 hub 判定：复用共享 git 地址校验（默认允许 file://）。 */
 export function isRemoteHub(hub: string): boolean {
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(hub) || /^git@/.test(hub);
+  return isValidGitUrl(hub);
 }
 
 /** 由调用方注入的 git 能力（core 不直接执行子进程）。 */

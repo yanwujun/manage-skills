@@ -142,4 +142,15 @@ describe('CLI promote / target', () => {
     const code = await runTarget({ action: 'status', json: true });
     expect(code).toBe(0);
   });
+
+  it('拒绝非法目标仓库地址且不写配置', async () => {
+    const configFile = join(home, '.manage-skills', 'config.json');
+    const badHub = join(workDir, 'bad-hub');
+    const before = await fsp.readFile(configFile, 'utf8').catch(() => null);
+    for (const bad of ['--upload-pack=evil', 'ext::sh -c id', 'foo://host/repo']) {
+      expect(await runTarget({ action: 'set', url: bad, path: badHub })).toBe(1);
+      expect(await fsp.readFile(configFile, 'utf8').catch(() => null)).toBe(before);
+    }
+    await expect(fsp.stat(badHub)).rejects.toThrow();
+  });
 });

@@ -91,6 +91,18 @@ describe('CLI source 命令', () => {
     expect(skill?.unreviewed).toBe(true);
   }, 60_000);
 
+  it('非法源地址返回失败且不写配置、不建缓存', async () => {
+    const configFile = join(workDir, 'home', '.manage-skills', 'config.json');
+    const cacheRoot = join(workDir, 'home', '.manage-skills', 'cache', 'sources');
+    const before = await fsp.readFile(configFile, 'utf8').catch(() => null);
+    const badUrls = ['--upload-pack=evil', 'ext::sh -c id', 'foo://host/repo'];
+    for (const bad of badUrls) {
+      expect(await runSource({ action: 'add', target: bad })).toBe(1);
+      expect(await fsp.readFile(configFile, 'utf8').catch(() => null)).toBe(before);
+      await expect(fsp.stat(join(cacheRoot, sourceIdFor(bad)))).rejects.toThrow();
+    }
+  }, 60_000);
+
   it('移除源后条目标记 stale', async () => {
     const url = pathToFileURL(repo).href;
     const id = sourceIdFor(url);

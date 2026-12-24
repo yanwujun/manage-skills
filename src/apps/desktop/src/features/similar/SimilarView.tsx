@@ -38,6 +38,96 @@ function formatScore(score: number): string {
   return `${Math.round(score * 100)}%`;
 }
 
+export interface SimilarityGroupSummary {
+  totalGroups: number;
+  isEmpty: boolean;
+  showSemanticSection: boolean;
+}
+
+/** 顶部计数与空状态同时覆盖词法组与语义组。 */
+export function summarizeSimilarityGroups(
+  visibleGroups: SimilarityGroup[],
+  visibleSemanticGroups: SimilarityGroup[],
+): SimilarityGroupSummary {
+  return {
+    totalGroups: visibleGroups.length + visibleSemanticGroups.length,
+    isEmpty: visibleGroups.length === 0 && visibleSemanticGroups.length === 0,
+    showSemanticSection: visibleSemanticGroups.length > 0,
+  };
+}
+
+export interface SimilarityMemberCard {
+  path: string;
+  record: SkillRecord;
+  name: string;
+  tags: string[];
+  queued: boolean;
+  archiving: boolean;
+}
+
+/** 词法组与语义组共用的成员卡片视图数据。 */
+export function listGroupMembers(
+  group: SimilarityGroup,
+  recordsByPath: Map<string, SkillRecord>,
+  selections: Record<string, string>,
+  archiveTargets: Record<string, string>,
+): SimilarityMemberCard[] {
+  return group.members.flatMap((memberPath) => {
+    const record = recordsByPath.get(memberPath);
+    if (!record) return [];
+    const name = recordName(record);
+    return [
+      {
+        path: memberPath,
+        record,
+        name,
+        tags: effectiveTags(record),
+        queued: selections[name] === record.path,
+        archiving: archiveTargets[record.path] !== undefined,
+      },
+    ];
+  });
+}
+
+export type QueueKeepPlan =
+  | { kind: 'rejected'; notice: string }
+  | { kind: 'queued'; name: string; archivePaths: string[]; notice: string };
+
+/** 「保留并加入队列」的纯逻辑：同名副本跳过，组内改名副本待归档其 SKILL.md。 */
+export function planQueueKeep(
+  group: SimilarityGroup,
+  record: SkillRecord,
+  recordsByPath: Map<string, SkillRecord>,
+): QueueKeepPlan {
+  if (syncRecordExclusionReason(record)) {
+    return { kind: 'rejected', notice: '该技能不可同步（只读来源、未审或已失效），未加入队列。' };
+  }
+  const name = recordName(record);
+  const archivePaths: string[] = [];
+  for (const memberPath of group.members) {
+    if (memberPath === record.path) continue;
+    const member = recordsByPath.get(memberPath);
+    if (!member || recordName(member) === name) continue;
+    archivePaths.push(member.path);
+  }
+  return {
+    kind: 'queued',
+    name,
+    archivePaths,
+    notice:
+      `已将「${name}」（${record.agent}）加入同步队列` +
+      (archivePaths.length > 0 ? `，并待归档 ${archivePaths.length} 个改名副本的 SKILL.md` : '') +
+      '，尚未写入磁盘。',
+  };
+}
+
+export function buildPairCompareTarget(
+  group: SimilarityGroup,
+  pair: SimilarityGroup['pairs'][number],
+): { group: SimilarityGroup; a: string; b: string } {
+  return { group, a: pair.a, b: pair.b };
+}
+
 export function SimilarView() {
   const skills = useDataStore((state) => state.skills);
   const ignoredPairs = useUiStore((state) => state.ignoredPairs);
@@ -143,6 +233,13 @@ export function SimilarView() {
     [groups, recordsByPath, selectedTags],
   );
 
+  const visibleSemanticGroups = useMemo(
+    () => filterGroupsByTags(semanticGroups, recordsByPath, selectedTags),
+    [semanticGroups, recordsByPath, selectedTags],
+  );
+
+  const groupSummary = summarizeSimilarityGroups(visibleGroups, visibleSemanticGroups);
+
   const compareLeft = compareTarget ? (recordsByPath.get(compareTarget.a) ?? null) : null;
   const compareRight = compareTarget ? (recordsByPath.get(compareTarget.b) ?? null) : null;
 
@@ -157,26 +254,57 @@ export function SimilarView() {
    * 此处只修改内存中的意图，尚未写入磁盘。
    */
   const handleQueueKeep = (group: SimilarityGroup, record: SkillRecord) => {
-    if (syncRecordExclusionReason(record)) {
-      setNotice('该技能不可同步（只读来源、未审或已失效），未加入队列。');
+    const plan = planQueueKeep(group, record, recordsByPath);
+    if (plan.kind === 'rejected') {
+      setNotice(plan.notice);
       return;
     }
-    const name = recordName(record);
-    setSelection(name, record.path);
-    let archived = 0;
-    for (const memberPath of group.members) {
-      if (memberPath === record.path) continue;
-      const member = recordsByPath.get(memberPath);
-      if (!member || recordName(member) === name) continue;
-      archiveTarget(member.path, record.path);
-      archived += 1;
-    }
-    setNotice(
-      `已将「${name}」（${record.agent}）加入同步队列` +
-        (archived > 0 ? `，并待归档 ${archived} 个改名副本的 SKILL.md` : '') +
-        '，尚未写入磁盘。',
-    );
+    setSelection(plan.name, record.path);
+    plan.archivePaths.forEach((memberPath) => archiveTarget(memberPath, record.path));
+    setNotice(plan.notice);
   };
+
+  /** 词法组与语义组共用的成员卡片渲染。 */
+  const renderGroupMembers = (group: SimilarityGroup) => (
+    <>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+        参与技能（默认折叠正文）
+      </Typography>
+      <Stack spacing={1} sx={{ mb: 2 }}>
+        {listGroupMembers(group, recordsByPath, selections, archiveTargets).map((member) => (
+          <Paper key={member.path} variant="outlined" sx={{ p: 1.25 }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ flexWrap: 'wrap' }}>
+              <Box sx={{ minWidth: 0 }}>
+                <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flexWrap: 'wrap' }}>
+                  <Typography variant="subtitle2">{member.name}</Typography>
+                  <Chip size="small" variant="outlined" label={member.record.agent} />
+                  {member.archiving && <Chip size="small" color="warning" label="待归档" />}
+                  {member.tags.map((tag) => (
+                    <Chip key={tag} size="small" label={tag} />
+                  ))}
+                </Stack>
+                <Typography variant="body2" color="text.secondary" noWrap>
+                  {member.record.frontmatter.description ?? '—'}
+                </Typography>
+              </Box>
+              <Stack direction="row" spacing={1}>
+                <Button size="small" variant="outlined" onClick={() => setDetailRecord(member.record)}>
+                  查看详情
+                </Button>
+                <Button
+                  size="small"
+                  variant={member.queued ? 'contained' : 'outlined'}
+                  onClick={() => handleQueueKeep(group, member.record)}
+                >
+                  {member.queued ? '已在同步队列' : '保留并加入队列'}
+                </Button>
+              </Stack>
+            </Stack>
+          </Paper>
+        ))}
+      </Stack>
+    </>
+  );
 
   return (
     <Box>
@@ -198,7 +326,7 @@ export function SimilarView() {
           />
         </Box>
         <Typography variant="caption" color="text.secondary">
-          共 {visibleGroups.length} 组相似技能
+          共 {groupSummary.totalGroups} 组相似技能
           {ignoredPairs.length > 0 ? ` · 已忽略 ${ignoredPairs.length} 对` : ''}
         </Typography>
         {ignoredPairs.length > 0 && (
@@ -245,7 +373,7 @@ export function SimilarView() {
         </Alert>
       )}
 
-      {!computing && visibleGroups.length === 0 ? (
+      {!computing && groupSummary.isEmpty ? (
         <Box sx={{ mt: 2 }}>
           <EmptyState
             icon={<ContentCopyOutlined />}
@@ -305,50 +433,7 @@ export function SimilarView() {
                   </Alert>
                 )}
 
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
-                  参与技能（默认折叠正文）
-                </Typography>
-                <Stack spacing={1} sx={{ mb: 2 }}>
-                  {group.members.map((memberPath) => {
-                    const record = recordsByPath.get(memberPath);
-                    if (!record) return null;
-                    const name = recordName(record);
-                    const tags = effectiveTags(record);
-                    const queued = selections[name] === record.path;
-                    const archiving = archiveTargets[record.path] !== undefined;
-                    return (
-                      <Paper key={memberPath} variant="outlined" sx={{ p: 1.25 }}>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                          <Box sx={{ minWidth: 0 }}>
-                            <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flexWrap: 'wrap' }}>
-                              <Typography variant="subtitle2">{name}</Typography>
-                              <Chip size="small" variant="outlined" label={record.agent} />
-                              {archiving && <Chip size="small" color="warning" label="待归档" />}
-                              {tags.map((tag) => (
-                                <Chip key={tag} size="small" label={tag} />
-                              ))}
-                            </Stack>
-                            <Typography variant="body2" color="text.secondary" noWrap>
-                              {record.frontmatter.description ?? '—'}
-                            </Typography>
-                          </Box>
-                          <Stack direction="row" spacing={1}>
-                            <Button size="small" variant="outlined" onClick={() => setDetailRecord(record)}>
-                              查看详情
-                            </Button>
-                            <Button
-                              size="small"
-                              variant={queued ? 'contained' : 'outlined'}
-                              onClick={() => handleQueueKeep(group, record)}
-                            >
-                              {queued ? '已在同步队列' : '保留并加入队列'}
-                            </Button>
-                          </Stack>
-                        </Stack>
-                      </Paper>
-                    );
-                  })}
-                </Stack>
+                {renderGroupMembers(group)}
 
                 <Divider sx={{ my: 1.5 }} />
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
@@ -378,9 +463,7 @@ export function SimilarView() {
                           <Button
                             size="small"
                             variant="outlined"
-                            onClick={() =>
-                              setCompareTarget({ group, a: pair.a, b: pair.b })
-                            }
+                            onClick={() => setCompareTarget(buildPairCompareTarget(group, pair))}
                           >
                             并排对比
                           </Button>
@@ -402,13 +485,13 @@ export function SimilarView() {
         </Stack>
       )}
 
-      {semanticGroups.length > 0 && (
+      {groupSummary.showSemanticSection && (
         <Box sx={{ mt: 3 }}>
           <Typography variant="subtitle1" sx={{ mb: 1 }}>
             语义相近（仅向量命中，默认排序不受影响）
           </Typography>
           <Stack spacing={1.5}>
-            {semanticGroups.map((group) => (
+            {visibleSemanticGroups.map((group) => (
               <Accordion key={`semantic:${group.id}`} variant="outlined" disableGutters>
                 <AccordionSummary>
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ width: '100%', flexWrap: 'wrap' }}>
@@ -419,9 +502,22 @@ export function SimilarView() {
                         .join(' / ')}
                     </Typography>
                     <Chip size="small" variant="outlined" label="语义相近" />
+                    {group.chained && (
+                      <Chip size="small" color="info" variant="outlined" label="链式相似（非全互连）" />
+                    )}
                   </Stack>
                 </AccordionSummary>
                 <AccordionDetails>
+                  {group.chained && (
+                    <Alert severity="info" sx={{ mb: 1.5 }}>
+                      该组为链式相似：组内并非所有技能都两两相似，请结合下方两两分数逐对确认。
+                    </Alert>
+                  )}
+                  {renderGroupMembers(group)}
+                  <Divider sx={{ my: 1.5 }} />
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                    两两相似度明细
+                  </Typography>
                   <Stack spacing={1}>
                     {group.pairs.map((pair) => {
                       const aName = recordsByPath.get(pair.a)?.frontmatter.name ?? pair.a;
@@ -441,9 +537,18 @@ export function SimilarView() {
                               ? `（描述 ${formatScore(pair.descriptionScore)} / 正文 ${formatScore(pair.bodyScore)}）`
                               : ''}
                           </Typography>
-                          <Button size="small" color="inherit" onClick={() => ignorePair(pair.a, pair.b)}>
-                            标记不是重复
-                          </Button>
+                          <Stack direction="row" spacing={0.5}>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => setCompareTarget(buildPairCompareTarget(group, pair))}
+                            >
+                              并排对比
+                            </Button>
+                            <Button size="small" color="inherit" onClick={() => ignorePair(pair.a, pair.b)}>
+                              标记不是重复
+                            </Button>
+                          </Stack>
                         </Stack>
                       );
                     })}

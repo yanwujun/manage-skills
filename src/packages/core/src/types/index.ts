@@ -19,6 +19,8 @@ export interface PlatformEnv {
   isWsl?: boolean;
   /** WSL 场景下探测到的 Windows 用户目录（如 /mnt/c/Users/dev） */
   windowsHome?: string;
+  /** 桌面端探测到的 WSL 用户 home 目录（如 `\\wsl$\Ubuntu\home\dev`），按 WSL 只读实例发现 */
+  wslHomes?: string[];
   /** 路径是否存在（IO 由调用方注入） */
   pathExists(path: string): boolean;
   /** 列出目录下的子目录名（用于 Hermes profiles 之类需要枚举的场景） */

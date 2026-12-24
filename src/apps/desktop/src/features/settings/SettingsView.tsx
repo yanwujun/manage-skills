@@ -13,18 +13,17 @@ import {
   Typography,
 } from '@mui/material';
 import AddOutlined from '@mui/icons-material/AddOutlined';
-import { open } from '@tauri-apps/plugin-dialog';
 import { REGISTERED_ADAPTERS } from '@manage-skills/core';
 import {
-  allowRoot,
   appPaths,
   listAllowedRoots,
   listWslDistros,
-  removeRoot,
+  pickScanRoot,
+  removeScanRoot,
+  reloadScanRoots,
   type AppPaths,
   type WslDistro,
 } from '../../api/fs';
-import { addDesktopScanRoot, removeDesktopScanRoot } from '../../api/adapter';
 import { useUiStore } from '../../store';
 import { SourceSettings } from '../sources/SourceSettings';
 import { AUDIT_KIND_META } from '../audit/audit-groups';
@@ -113,13 +112,11 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
   }, []);
 
   const onAddRoot = async (): Promise<void> => {
-    const selected = await open({ directory: true, multiple: false });
-    if (typeof selected !== 'string') return;
     setError('');
     setNotice('');
     try {
-      await addDesktopScanRoot(selected);
-      await allowRoot(selected);
+      const selected = await pickScanRoot();
+      if (!selected) return;
       await reloadRoots();
       setNotice(`已添加扫描根：${selected}`);
     } catch (err) {
@@ -131,8 +128,8 @@ export function SettingsView({ onIndexChanged }: { onIndexChanged?: () => void }
     setError('');
     setNotice('');
     try {
-      await removeDesktopScanRoot(path);
-      await removeRoot(path);
+      await removeScanRoot(path);
+      await reloadScanRoots();
       await reloadRoots();
     } catch (err) {
       setError(errorText(err));

@@ -198,3 +198,24 @@ describe('Magpie 路由生成物', () => {
     expect(record?.generated).toBeUndefined();
   });
 });
+
+describe('扫描容错', () => {
+  it('realpath 对越界或失效链接报错时不中断整次扫描', async () => {
+    const memory = createMemoryFs({
+      '/home/dev/.cursor/skills/ok/SKILL.md': PDF,
+      '/home/dev/.cursor/skills/bad/SKILL.md': PDF,
+    });
+    const fs = {
+      ...memory.fs,
+      async realpath(path: string) {
+        if (path.includes('bad')) throw new Error('读取目标经链接指向授权范围之外');
+        return memory.fs.realpath?.(path) ?? path;
+      },
+    };
+    const records = await scanInstance(fs, CURSOR);
+    expect(records.map((item) => item.path).sort()).toEqual([
+      '/home/dev/.cursor/skills/bad/SKILL.md',
+      '/home/dev/.cursor/skills/ok/SKILL.md',
+    ]);
+  });
+});

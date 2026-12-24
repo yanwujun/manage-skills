@@ -5,6 +5,7 @@ import {
   getSourceState,
   getSourcesConfig,
   getTargetRepoConfig,
+  isValidGitUrl,
   joinPath,
   loadConfig,
   loadSourcesState,
@@ -17,12 +18,14 @@ import {
   sourceIdFor,
   updateSourceState,
   updateSourcesConfig,
+  updateTargetRepoConfig,
   type PromotionResult,
   type SkillRecord,
   type SourceConfig,
   type SourcePullState,
   type SourceReviewChange,
   type SourcesStateFile,
+  type TargetRepoConfig,
 } from '@manage-skills/core';
 import { appPaths, copyDir, type AppPaths } from '../../api/fs';
 import { createDesktopFs } from '../../api/adapter';
@@ -73,11 +76,35 @@ export async function loadSourceContext(): Promise<SourceContext> {
   return context();
 }
 
+/** 桌面端 git 地址校验：拒绝 file://，不合法时抛中文错误。 */
+export function assertDesktopGitUrl(url: string): void {
+  if (!isValidGitUrl(url, { allowFile: false })) {
+    throw new Error(`不是合法的 git 地址：${url}`);
+  }
+}
+
+/** 保存目标仓库配置；桌面端拒绝 file://，校验不通过时不写 config.json。 */
+export async function saveTargetRepo(
+  url: string,
+  localPath?: string,
+): Promise<TargetRepoConfig> {
+  const normalized = url.trim();
+  assertDesktopGitUrl(normalized);
+  const ctx = await context();
+  const saved = await updateTargetRepoConfig(ctx.fs, ctx.configPath, {
+    url: normalized,
+    ...(localPath?.trim() ? { localPath: localPath.trim() } : {}),
+  });
+  if (!saved) throw new Error(`不是合法的 git 地址：${normalized}`);
+  return saved;
+}
+
 export function sourceCacheDir(ctx: SourceContext, sourceId: string): string {
   return joinPath(ctx.paths.manageSkillsDir, 'cache', 'sources', sourceId);
 }
 
 async function ensureCache(ctx: SourceContext, source: SourceConfig, id: string): Promise<string> {
+  assertDesktopGitUrl(source.url);
   const cacheDir = sourceCacheDir(ctx, id);
   const stat = await ctx.fs.stat(cacheDir);
   if (stat?.isDirectory) {
@@ -112,10 +139,12 @@ export async function scanSource(
 
 /** 添加源并拉取；未确认时只更新 pending，不写索引。 */
 export async function addSource(url: string, label?: string): Promise<SourceSummary> {
+  const normalized = url.trim();
+  assertDesktopGitUrl(normalized);
   const ctx = await context();
-  const id = sourceIdFor(url);
+  const id = sourceIdFor(normalized);
   const existing = ctx.sources.find((item) => sourceIdFor(item.url, item.id) === id);
-  const source: SourceConfig = { ...(existing ?? {}), id, url, ...(label ? { label } : {}) };
+  const source: SourceConfig = { ...(existing ?? {}), id, url: normalized, ...(label ? { label } : {}) };
   if (!existing) {
     await updateSourcesConfig(ctx.fs, ctx.configPath, [...ctx.sources, source]);
   }
@@ -314,6 +343,7 @@ export async function promoteSkillToHub(record: SkillRecord): Promise<{
   if (loaded.error) throw new Error(loaded.error);
   const targetRepo = getTargetRepoConfig(loaded.config);
   if (!targetRepo) throw new Error('尚未配置目标仓库，请先在设置中填写');
+  assertDesktopGitUrl(targetRepo.url);
   const resolved = await ensureTargetRepo(ctx.fs, desktopGitRunner, targetRepo, ctx.paths.home);
   const result = await promoteSkill({
     record,

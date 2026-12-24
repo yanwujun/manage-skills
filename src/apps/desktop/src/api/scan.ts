@@ -1,4 +1,4 @@
-import { appPaths, readDir } from './fs';
+import { appPaths, listWslDistros, readDir } from './fs';
 
 export interface ScanProgress {
   scanned: number;
@@ -12,12 +12,11 @@ const MAX_DEPTH = 4;
 /** 递归统计各 agent 目录下的 SKILL.md 数量，逐目录上报进度。 */
 export async function scanSkills(onProgress: (progress: ScanProgress) => void): Promise<number> {
   const paths = await appPaths();
-  const roots = [
-    `${paths.home}\\.claude\\skills`,
-    `${paths.home}\\.cursor\\skills`,
-    `${paths.home}\\.codex\\skills`,
-    `${paths.home}\\.hermes`,
-  ];
+  const agentDirs = ['\\.claude\\skills', '\\.cursor\\skills', '\\.codex\\skills', '\\.hermes'];
+  const wslHomes = (await listWslDistros().catch(() => []))
+    .filter((distro) => distro.reachable)
+    .flatMap((distro) => distro.homes ?? []);
+  const roots = [paths.home, ...wslHomes].flatMap((home) => agentDirs.map((dir) => `${home}${dir}`));
 
   let scanned = 0;
   let found = 0;

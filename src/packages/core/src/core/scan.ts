@@ -33,7 +33,12 @@ function pathKey(path: string, caseInsensitive: boolean): string {
 }
 
 async function realPathOf(fs: FileSystemReader, path: string): Promise<string> {
-  return (await fs.realpath?.(path)) ?? normalizePath(path);
+  try {
+    return (await fs.realpath?.(path)) ?? normalizePath(path);
+  } catch {
+    // 失效链接或越界链接无法解析真实路径时退回规范化路径，避免中断整次扫描
+    return normalizePath(path);
+  }
 }
 
 function isMagpieRouter(path: string, parsed: { frontmatter: { name?: string }; body: string }): boolean {

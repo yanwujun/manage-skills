@@ -58,7 +58,10 @@ function splitRoot(path: string, sep: string): { root: string; rest: string } {
 export function resolvePath(path: string): string {
   if (!path) return '';
   const sep = separatorOf(path);
-  const unified = path.replace(/[\\/]+/g, sep);
+  const isUnc = sep === '\\' && path.startsWith('\\\\');
+  const unified = isUnc
+    ? `\\\\${path.slice(2).replace(/[\\/]+/g, sep)}`
+    : path.replace(/[\\/]+/g, sep);
   const { root, rest } = splitRoot(unified, sep);
   const segments: string[] = [];
   for (const part of rest.split(sep)) {
