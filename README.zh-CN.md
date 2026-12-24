@@ -132,7 +132,7 @@ git 凭据；远程向量端点需显式配置）。桌面端默认不联网，�
 
 - 引擎（`src/packages/core`）：盘点扫描、分类、审计、hub diff——477 个测试（48 个文件），核心引擎行覆盖率 94%；全仓 691 个测试（88 个文件）
 - CLI：0.1.0 已发布到 npm（`latest`），`npx manage-skills` 可直接使用；全局安装后也可用 `msk` 短命令。发布包通过「干净目录安装后实际运行」烟测
-- 桌面端（Tauri + React）：Windows v0.2.2 已发布，支持浅色/深色/跟随系统主题、概览首页、资源目录、技能对比、相似组审查、主题分布、审计汇总、版本历史、同步工作区、备份管理、差异报告与中文译文导入/导出，见 GitHub Releases 与 [docs/desktop.md](./docs/desktop.md)
+- 桌面端（Tauri + React）：Windows v0.2.3 已发布，支持浅色/深色/跟随系统主题、概览首页、资源目录、技能对比、相似组审查、主题分布、审计汇总、版本历史、同步工作区、备份管理、差异报告与中文译文导入/导出，见 GitHub Releases 与 [docs/desktop.md](./docs/desktop.md)
 
 发布前质量门禁：`npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`；CI 在 push / pull request 时自动执行同一组检查，并额外运行桌面端 Rust crate 的 `cargo check`/`cargo test`。
 

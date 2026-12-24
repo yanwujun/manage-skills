@@ -140,7 +140,7 @@ redacted by default — skill bodies are never printed unless you pass `--full`.
 
 - Engine (`src/packages/core`): scan, classify, audit, hub diff — 477 tests (48 files), 94% core line coverage; 691 tests (88 files) across the full repository
 - CLI: 0.1.0 is published on npm (`latest`); `npx manage-skills` works directly, and a global install also provides the `msk` short command. The packed tarball passes a clean-directory install-and-run smoke test
-- Desktop app (Tauri + React): Windows v0.2.2 released; light/dark/system themes, overview dashboard, resource catalog, cross-root compare, similarity review, topic insights, audit summary, version history, sync workspace, backup management, hub diff reports and Chinese translation import/export; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
+- Desktop app (Tauri + React): Windows v0.2.3 released; light/dark/system themes, overview dashboard, resource catalog, cross-root compare, similarity review, topic insights, audit summary, version history, sync workspace, backup management, hub diff reports and Chinese translation import/export; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
 
 Pre-release gate: `npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`; CI runs the same checks on push and pull request, plus `cargo check`/`cargo test` on the desktop Rust crate.
 
