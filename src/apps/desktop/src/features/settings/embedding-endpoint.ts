@@ -90,6 +90,12 @@ export function parseEmbeddingEndpoint(raw: string): ParseEmbeddingEndpointResul
   };
 }
 
+export function getPlaintextApiKeyWarning(ignored: boolean): string | null {
+  return ignored
+    ? '检测到 config.json 中存在明文 apiKey 字段，已忽略该字段。请通过 Windows 凭据管理器保存 API Key，并从 config.json 中删除 apiKey 字段。'
+    : null;
+}
+
 export function decideRemoteSave(
   saved: SavedEmbeddingState,
   draft: DraftEmbeddingState,

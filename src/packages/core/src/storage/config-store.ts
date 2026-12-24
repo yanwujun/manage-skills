@@ -349,6 +349,8 @@ export interface NormalizedEmbeddingConfig {
     baseUrl: string;
     model: string;
     apiKeyRef?: string;
+    /** 检测到 config.json 中存在明文 apiKey 并已忽略（界面据此提示改用凭据管理器） */
+    plaintextApiKeyIgnored: boolean;
     headers?: Record<string, string>;
     sendBody: boolean;
     batchSize: number;
@@ -377,7 +379,7 @@ function stringRecord(value: unknown): Record<string, string> | undefined {
 export function getEmbeddingConfig(config: ManageSkillsConfig): NormalizedEmbeddingConfig {
   const raw = config.embedding ?? {};
   const local = raw.local ?? {};
-  const remote = raw.remote ?? {};
+  const remote = isRecord(raw.remote) ? raw.remote : {};
   const provider = raw.provider === 'remote' ? 'remote' : 'local';
   return {
     provider,
@@ -400,6 +402,8 @@ export function getEmbeddingConfig(config: ManageSkillsConfig): NormalizedEmbedd
       ...(typeof remote.apiKeyRef === 'string' && remote.apiKeyRef.trim()
         ? { apiKeyRef: remote.apiKeyRef.trim() }
         : {}),
+      plaintextApiKeyIgnored:
+        typeof remote.apiKey === 'string' && remote.apiKey.trim().length > 0,
       ...(stringRecord(remote.headers) ? { headers: stringRecord(remote.headers) } : {}),
       sendBody: remote.sendBody === true,
       batchSize: Math.round(clampNumber(remote.batchSize, DEFAULT_EMBEDDING_BATCH, 1, 128)),

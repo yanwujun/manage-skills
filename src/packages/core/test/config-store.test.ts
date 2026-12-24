@@ -9,6 +9,7 @@ import {
   updateEmbeddingConfig,
   updateSourcesConfig,
   updateTargetRepoConfig,
+  type ManageSkillsConfig,
 } from '../src/index.js';
 import { createMemoryFs } from './helpers/memory-fs.js';
 
@@ -124,6 +125,33 @@ describe('向量配置', () => {
     expect(cfg.remote.batchSize).toBe(128);
     expect(cfg.vectorThreshold).toBe(1);
     expect(cfg.topK).toBe(1);
+  });
+
+  it('检测明文 apiKey 并标记忽略，不进入归一化结果', () => {
+    const cfg = getEmbeddingConfig({
+      embedding: {
+        provider: 'remote',
+        remote: {
+          enabled: true,
+          baseUrl: 'https://x/v1',
+          apiKey: 'sk-plaintext-secret',
+          apiKeyRef: 'embedding-key',
+        },
+      },
+    } as unknown as ManageSkillsConfig);
+
+    expect(cfg.remote.plaintextApiKeyIgnored).toBe(true);
+    expect(cfg.remote.apiKeyRef).toBe('embedding-key');
+    expect('apiKey' in cfg.remote).toBe(false);
+  });
+
+  it('未出现明文 apiKey 时不做提示', () => {
+    expect(getEmbeddingConfig({}).remote.plaintextApiKeyIgnored).toBe(false);
+    expect(
+      getEmbeddingConfig({
+        embedding: { remote: { apiKeyRef: 'embedding-key' } },
+      }).remote.plaintextApiKeyIgnored,
+    ).toBe(false);
   });
 
   it('更新时保留其它字段并深合并 remote', async () => {

@@ -62,6 +62,7 @@ export async function embeddingSettingsSnapshot(): Promise<{
   model: string;
   sendBody: boolean;
   keyConfigured: boolean;
+  plaintextApiKeyIgnored: boolean;
   dimension: number | null;
 }> {
   const paths = await appPaths();
@@ -88,6 +89,7 @@ export async function embeddingSettingsSnapshot(): Promise<{
     model: config.remote.model,
     sendBody: config.remote.sendBody,
     keyConfigured: Boolean(key),
+    plaintextApiKeyIgnored: config.remote.plaintextApiKeyIgnored,
     dimension,
   };
 }

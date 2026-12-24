@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   decideRemoteSave,
+  getPlaintextApiKeyWarning,
   parseEmbeddingEndpoint,
   type DraftEmbeddingState,
   type SavedEmbeddingState,
@@ -21,6 +22,16 @@ const savedExternalA: SavedEmbeddingState = {
 function draft(baseUrl: string, overrides: Partial<DraftEmbeddingState> = {}): DraftEmbeddingState {
   return { provider: 'remote', baseUrl, remoteEnabled: true, ...overrides };
 }
+
+describe('getPlaintextApiKeyWarning', () => {
+  it('仅在检测到明文 apiKey 时给出凭据管理器提示', () => {
+    expect(getPlaintextApiKeyWarning(false)).toBeNull();
+    const warning = getPlaintextApiKeyWarning(true);
+    expect(warning).toContain('明文 apiKey');
+    expect(warning).toContain('凭据管理器');
+    expect(warning).not.toContain('sk-plaintext-secret');
+  });
+});
 
 describe('parseEmbeddingEndpoint', () => {
   it('接受合法 https 外部端点并生成规范化 key', () => {

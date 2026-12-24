@@ -21,6 +21,7 @@ import { createDesktopFs } from '../../api/adapter';
 import { embeddingSettingsSnapshot } from '../similar/embedding';
 import {
   decideRemoteSave,
+  getPlaintextApiKeyWarning,
   parseEmbeddingEndpoint,
 } from './embedding-endpoint';
 
@@ -46,6 +47,7 @@ export function EmbeddingSettings() {
   const [sendBody, setSendBody] = useState(false);
   const [remoteEnabled, setRemoteEnabled] = useState(false);
   const [keyConfigured, setKeyConfigured] = useState(false);
+  const [plaintextApiKeyIgnored, setPlaintextApiKeyIgnored] = useState(false);
   const [dimension, setDimension] = useState<number | null>(null);
   const [keyInput, setKeyInput] = useState('');
   const [consentOpen, setConsentOpen] = useState(false);
@@ -68,6 +70,7 @@ export function EmbeddingSettings() {
     setSendBody(snapshot.sendBody);
     setRemoteEnabled(snapshot.remoteEnabled);
     setKeyConfigured(snapshot.keyConfigured);
+    setPlaintextApiKeyIgnored(snapshot.plaintextApiKeyIgnored);
     setDimension(snapshot.dimension);
     const parsed = parseEmbeddingEndpoint(snapshot.baseUrl);
     setSaved({
@@ -182,6 +185,7 @@ export function EmbeddingSettings() {
   const pendingBaseUrl = pendingPatch?.remote?.baseUrl ?? '';
   const pendingParsed = parseEmbeddingEndpoint(pendingBaseUrl);
   const pendingSendBody = pendingPatch?.remote?.sendBody ?? sendBody;
+  const plaintextApiKeyWarning = getPlaintextApiKeyWarning(plaintextApiKeyIgnored);
 
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
@@ -194,6 +198,9 @@ export function EmbeddingSettings() {
         {provider === 'remote' && !keyConfigured && <Chip size="small" color="error" label="密钥未配置" />}
         {dimension !== null && <Chip size="small" variant="outlined" label={`维度 ${dimension}`} />}
       </Stack>
+      {plaintextApiKeyWarning && (
+        <Alert severity="warning" sx={{ mb: 1 }}>{plaintextApiKeyWarning}</Alert>
+      )}
       {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
       {message && <Alert severity="success" sx={{ mb: 1 }}>{message}</Alert>}
 
