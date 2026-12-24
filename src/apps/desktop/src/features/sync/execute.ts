@@ -2,9 +2,10 @@ import {
   appPaths,
   copyFile,
   createDir,
-  readTextFile,
+  readFileBytes,
   removeFile,
   statPath,
+  writeFileAtomicBytes,
   writeTextFileAtomic,
 } from '../../api/fs';
 import type { SyncQueueItem } from './queue';
@@ -37,11 +38,12 @@ export interface BackupEntry {
 
 export interface SyncFsDeps {
   getManageSkillsDir: () => Promise<string>;
-  readTextFile: (path: string) => Promise<string>;
+  readFileBytes: (path: string) => Promise<Uint8Array>;
   statPath: (path: string) => Promise<{ size: number; mtimeMs: number } | null>;
   createDir: (path: string) => Promise<void>;
   copyFile: (from: string, to: string) => Promise<void>;
   writeTextFileAtomic: (path: string, content: string) => Promise<void>;
+  writeFileAtomicBytes: (path: string, content: Uint8Array) => Promise<void>;
   removeFile: (path: string) => Promise<void>;
 }
 
@@ -50,11 +52,12 @@ const defaultDeps: SyncFsDeps = {
     const paths = await appPaths();
     return paths.manageSkillsDir;
   },
-  readTextFile,
+  readFileBytes,
   statPath,
   createDir,
   copyFile,
   writeTextFileAtomic,
+  writeFileAtomicBytes,
   removeFile,
 };
 
@@ -134,12 +137,12 @@ export async function executeSyncQueue(
           results.push({ id: item.id, skillName: item.skillName, status: 'archived' });
         }
       } else {
-        const content = await deps.readTextFile(item.sourcePath);
+        const content = await deps.readFileBytes(item.sourcePath);
         const target = await deps.statPath(item.targetPath);
         if (target) {
           await backupTarget(index, item, 'update');
         }
-        await deps.writeTextFileAtomic(item.targetPath, content);
+        await deps.writeFileAtomicBytes(item.targetPath, content);
         results.push({
           id: item.id,
           skillName: item.skillName,

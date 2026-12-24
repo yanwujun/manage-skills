@@ -309,8 +309,8 @@ fn tmp_path_for(target: &Path) -> PathBuf {
     target.with_file_name(format!(".{name}.{}-{seq}.tmp", std::process::id()))
 }
 
-/// 原子写：唯一临时文件 + rename。失败时清理临时文件，旧文件保持不变。
-fn atomic_write(target: &Path, content: &str) -> Result<(), String> {
+/// 原子写字节：唯一临时文件 + rename。失败时清理临时文件，旧文件保持不变。
+fn atomic_write_bytes(target: &Path, content: &[u8]) -> Result<(), String> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -321,6 +321,11 @@ fn atomic_write(target: &Path, content: &str) -> Result<(), String> {
         return Err(error.to_string());
     }
     Ok(())
+}
+
+/// 原子写文本：按 UTF-8 字节写入，与非文本写入共用同一实现。
+fn atomic_write(target: &Path, content: &str) -> Result<(), String> {
+    atomic_write_bytes(target, content.as_bytes())
 }
 
 fn persist_user_roots(state: &AppState, roots: &[String]) -> Result<(), String> {
@@ -501,11 +506,33 @@ fn realpath(path: String, state: State<AppState>) -> Result<Option<String>, Stri
 }
 
 #[tauri::command]
+fn read_file_bytes(path: String, state: State<AppState>) -> Result<Vec<u8>, String> {
+    authorize_read(&state, &path)?;
+    fs::read(&path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn read_text_file(path: String, state: State<AppState>) -> Result<String, String> {
     authorize_read(&state, &path)?;
     let bytes = fs::read(&path).map_err(|error| error.to_string())?;
-    // 非 UTF-8（如 Windows 中文环境常见的 GBK）按替换符解码，避免整个文件无法查看。
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    String::from_utf8(bytes).map_err(|_| format!("文件不是有效 UTF-8 编码：{path}"))
+}
+
+fn decode_preview(bytes: Vec<u8>, truncated: bool, path: &str) -> Result<String, String> {
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(error) => {
+            let utf8_error = error.utf8_error();
+            let valid_up_to = utf8_error.valid_up_to();
+            if truncated && utf8_error.error_len().is_none() && valid_up_to + 4 > error.as_bytes().len() {
+                let prefix = &error.as_bytes()[..valid_up_to];
+                return std::str::from_utf8(prefix)
+                    .map(|text| text.to_string())
+                    .map_err(|_| format!("文件不是有效 UTF-8 编码：{path}"));
+            }
+            Err(format!("文件不是有效 UTF-8 编码：{path}"))
+        }
+    }
 }
 
 /// 详情页预览上限；超过时只读取前缀并在前端显示截断提示。
@@ -539,7 +566,7 @@ fn read_text_file_preview(path: String, state: State<AppState>) -> Result<TextPr
             .map_err(|error| error.to_string())?;
     }
     Ok(TextPreview {
-        text: String::from_utf8_lossy(&buffer).into_owned(),
+        text: decode_preview(buffer, truncated, &path)?,
         truncated,
         size,
     })
@@ -625,6 +652,16 @@ fn write_text_file_atomic(
 ) -> Result<(), String> {
     authorize_write(&state, &path)?;
     atomic_write(Path::new(&path), &content)
+}
+
+#[tauri::command]
+fn write_file_atomic_bytes(
+    path: String,
+    content: Vec<u8>,
+    state: State<AppState>,
+) -> Result<(), String> {
+    authorize_write(&state, &path)?;
+    atomic_write_bytes(Path::new(&path), &content)
 }
 
 #[tauri::command]
@@ -1015,12 +1052,14 @@ fn main() {
             reload_scan_roots,
             read_dir,
             realpath,
+            read_file_bytes,
             read_text_file,
             read_text_file_preview,
             stat,
             reveal_in_folder,
             list_wsl_distros,
             write_text_file_atomic,
+            write_file_atomic_bytes,
             create_dir,
             copy_file,
             remove_file,

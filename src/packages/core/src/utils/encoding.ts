@@ -22,8 +22,9 @@ export function utf8Encode(text: string): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
-/** 纯 TS 的 UTF-8 解码。 */
+/** 纯 TS 的 UTF-8 解码；输入不是有效 UTF-8 时抛错，不做静默替换。 */
 export function utf8Decode(bytes: Uint8Array): string {
+  if (!isValidUtf8(bytes)) throw new Error('无效的 UTF-8 编码');
   let result = '';
   let i = 0;
   while (i < bytes.length) {

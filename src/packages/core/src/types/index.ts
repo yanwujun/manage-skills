@@ -45,10 +45,14 @@ export interface ScanRootConfig {
   label?: string;
 }
 
-/** 评测执行器配置：命令 + 固定参数，用例提示作为最后一个参数追加。 */
+/** 评测提示词传入方式：stdin（默认，避免 argv 长度与选项解析问题）或 argv。 */
+export type EvalRunnerInput = 'stdin' | 'argv';
+
+/** 评测执行器配置：命令 + 固定参数 + 提示词传入方式（默认 stdin）。 */
 export interface EvalRunnerConfig {
   command?: string;
   args?: string[];
+  input?: EvalRunnerInput;
 }
 
 /** 相似度偏好：CLI `audit` 与桌面端共享。 */

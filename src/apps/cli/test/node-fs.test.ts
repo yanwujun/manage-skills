@@ -47,6 +47,13 @@ describe('createNodeFs', () => {
     await expect(fsp.readFile(lock, 'utf8')).resolves.toBe('first');
   });
 
+  it('writeFileAtomic 按原始字节写盘，非 UTF-8 内容不被改写', async () => {
+    const target = join(workDir, 'gbk.txt');
+    const bytes = Uint8Array.from([0xd6, 0xd0, 0xce, 0xc4, 0xff]);
+    await fs.writeFileAtomic?.(target, bytes);
+    expect(Array.from(await fsp.readFile(target))).toEqual(Array.from(bytes));
+  });
+
   it('realpath 解析链接并在目标不存在时返回 null', async () => {
     const real = await fs.realpath?.(join(workDir, 'real'));
     const link = await fs.realpath?.(join(workDir, 'dir-link'));

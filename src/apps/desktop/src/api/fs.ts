@@ -55,6 +55,9 @@ export const readDir = (path: string): Promise<FsEntry[]> => invoke('read_dir', 
 export const realpath = (path: string): Promise<string | null> => invoke('realpath', { path });
 export const readTextFile = (path: string): Promise<string> =>
   invoke<string>('read_text_file', { path });
+/** 读取原始字节（扫描/同步需要保留 hash 与备份字节原文）。 */
+export const readFileBytes = (path: string): Promise<Uint8Array> =>
+  invoke<number[]>('read_file_bytes', { path }).then((bytes) => Uint8Array.from(bytes));
 
 export interface TextPreview {
   text: string;
@@ -84,6 +87,8 @@ export const revealInFolder = (path: string): Promise<void> =>
 export const listWslDistros = (): Promise<WslDistro[]> => invoke('list_wsl_distros');
 export const writeTextFileAtomic = (path: string, content: string): Promise<void> =>
   invoke('write_text_file_atomic', { path, content });
+export const writeFileAtomicBytes = (path: string, content: Uint8Array): Promise<void> =>
+  invoke('write_file_atomic_bytes', { path, content: Array.from(content) });
 export const createDir = (path: string): Promise<void> => invoke('create_dir', { path });
 export const copyFile = (from: string, to: string): Promise<void> =>
   invoke('copy_file', { from, to });

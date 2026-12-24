@@ -1,12 +1,11 @@
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
-import { delimiter, extname, isAbsolute, join } from 'node:path';
-import type { EvalCommandOutput } from '@manage-skills/core';
-
-const execFileAsync = promisify(execFile);
+import { delimiter, extname, isAbsolute, join, normalize } from 'node:path';
+import type { EvalCommandOutput, EvalRunnerInput } from '@manage-skills/core';
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD';
+const MAX_ARGV_PROMPT_CHARS = 20_000;
+const CMD_META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
 
 /** 生成候选可执行路径：Windows 优先带 PATHEXT 扩展名，避免命中不能直接执行的 shim。 */
 export function resolveExecutableCandidates(
@@ -88,27 +87,140 @@ export function parseRunnerOutput(stdout: string, durationMs: number): EvalComma
   }
 }
 
+function escapeCmdCommand(value: string): string {
+  return value.replace(CMD_META_CHARS, '^$1');
+}
+
+function escapeCmdArgument(value: string, doubleEscape: boolean): string {
+  let arg = value.replace(/(\\*)"/g, '$1$1\\"');
+  arg = arg.replace(/(\\*)$/, '$1$1');
+  arg = `"${arg}"`;
+  arg = arg.replace(CMD_META_CHARS, '^$1');
+  if (doubleEscape) arg = arg.replace(CMD_META_CHARS, '^$1');
+  return arg;
+}
+
+/** Windows 下通过 cmd.exe /d /s /c 启动 .cmd/.bat，并按 cmd 规则转义参数。 */
+export function buildWindowsCmdInvocation(
+  executable: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): { file: string; args: string[]; windowsVerbatimArguments: true } {
+  const normalized = normalize(executable);
+  const doubleEscape = /node_modules[\\/]\.bin[\\/][^\\/]+\.cmd$/i.test(normalized);
+  const command = escapeCmdCommand(normalized);
+  const escapedArgs = args.map((arg) => escapeCmdArgument(arg, doubleEscape));
+  const shellCommand = [command, ...escapedArgs].join(' ');
+  return {
+    file: env['ComSpec'] || 'cmd.exe',
+    args: ['/d', '/s', '/c', `"${shellCommand}"`],
+    windowsVerbatimArguments: true,
+  };
+}
+
 export interface RunCommandOptions {
   cwd: string;
   prompt: string;
   timeoutMs: number;
+  /** 提示词传入方式，默认 stdin，避免 Windows 命令行长度与 `-` 前缀问题 */
+  input?: EvalRunnerInput;
 }
 
-/** 执行外部 CLI（不使用 shell，prompt 作为最后一个参数追加）。 */
+interface ExecFileResult {
+  stdout: string;
+}
+
+function execFileWithInput(
+  file: string,
+  args: string[],
+  options: {
+    cwd: string;
+    timeout: number;
+    maxBuffer: number;
+    windowsHide: boolean;
+    windowsVerbatimArguments?: boolean;
+    encoding: 'utf8';
+  },
+  input: string | undefined,
+): Promise<ExecFileResult> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, args, options, (error, stdout) => {
+      if (error) {
+        (error as { stdout?: string }).stdout = stdout;
+        reject(error);
+        return;
+      }
+      resolve({ stdout });
+    });
+    if (input !== undefined) {
+      child.stdin?.on('error', () => {
+        // 进程提前退出时忽略 EPIPE，执行结果由退出码与 stderr 决定
+      });
+      child.stdin?.end(input);
+    } else {
+      child.stdin?.end();
+    }
+  });
+}
+
+/**
+ * 执行外部 CLI。
+ * - 默认通过 stdin 传 prompt（完整提示词不占命令行、不会被当选项）；
+ * - argv 模式限制提示词长度，`-` 开头时补 `--` 分隔；
+ * - Windows 上 .cmd/.bat 通过 cmd.exe 启动，避免 Node 直接 spawn 报 EINVAL。
+ */
 export async function runCommand(
   executable: string,
   args: string[],
   options: RunCommandOptions,
 ): Promise<EvalCommandOutput> {
   const startedAt = Date.now();
+  const inputMode = options.input ?? 'stdin';
+  const commandArgs = [...args];
+  let stdinInput: string | undefined;
+  if (inputMode === 'stdin') {
+    stdinInput = options.prompt;
+  } else {
+    if (options.prompt.length > MAX_ARGV_PROMPT_CHARS) {
+      return {
+        text: '',
+        timedOut: false,
+        durationMs: Date.now() - startedAt,
+        error: `提示词长度 ${options.prompt.length} 字符，超过 argv 模式上限 ${MAX_ARGV_PROMPT_CHARS}；请改用 stdin 模式`,
+      };
+    }
+    if (options.prompt.startsWith('-') && commandArgs[commandArgs.length - 1] !== '--') {
+      commandArgs.push('--');
+    }
+    commandArgs.push(options.prompt);
+  }
+
+  const isWindowsCmd =
+    process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(executable);
+  let spawnFile = executable;
+  let spawnArgs = commandArgs;
+  let windowsVerbatimArguments: boolean | undefined;
+  if (isWindowsCmd) {
+    const invocation = buildWindowsCmdInvocation(executable, commandArgs);
+    spawnFile = invocation.file;
+    spawnArgs = invocation.args;
+    windowsVerbatimArguments = invocation.windowsVerbatimArguments;
+  }
+
   try {
-    const { stdout } = await execFileAsync(executable, [...args, options.prompt], {
-      cwd: options.cwd,
-      timeout: options.timeoutMs,
-      maxBuffer: 16 * 1024 * 1024,
-      windowsHide: true,
-      encoding: 'utf8',
-    });
+    const { stdout } = await execFileWithInput(
+      spawnFile,
+      spawnArgs,
+      {
+        cwd: options.cwd,
+        timeout: options.timeoutMs,
+        maxBuffer: 16 * 1024 * 1024,
+        windowsHide: true,
+        encoding: 'utf8',
+        ...(windowsVerbatimArguments ? { windowsVerbatimArguments } : {}),
+      },
+      stdinInput,
+    );
     return parseRunnerOutput(stdout, Date.now() - startedAt);
   } catch (error) {
     const detail = error as {

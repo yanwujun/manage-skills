@@ -23,21 +23,21 @@ import {
   appPaths,
   createDir,
   readDir,
+  readFileBytes,
   readTextFile,
   realpath,
   reloadScanRoots,
   removeDir,
   removeFile,
   statPath,
+  writeFileAtomicBytes,
   writeTextFileAtomic,
 } from './fs';
 
 /** 基于 Tauri 命令的 FileSystem 实现，供 core 引擎调用。 */
 export function createDesktopFs(): FileSystem {
   return {
-    async readFile(path) {
-      return new TextEncoder().encode(await readTextFile(path));
-    },
+    readFile: (path) => readFileBytes(path),
     readTextFile: (path) => readTextFile(path),
     async stat(path) {
       const stat = await statPath(path);
@@ -53,6 +53,7 @@ export function createDesktopFs(): FileSystem {
     readDir: (path) => readDir(path),
     realpath: (path) => realpath(path),
     writeTextFileAtomic: (path, content) => writeTextFileAtomic(path, content),
+    writeFileAtomic: (path, content) => writeFileAtomicBytes(path, content),
     mkdirp: (path) => createDir(path),
     removeFile: (path) => removeFile(path),
     removeDir: (path) => removeDir(path),

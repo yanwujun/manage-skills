@@ -30,6 +30,8 @@ export interface FileSystemReader {
 /** 可写文件系统能力：仅索引持久化等少数入口使用。 */
 export interface FileSystem extends FileSystemReader {
   writeTextFileAtomic(path: string, content: string): Promise<void>;
+  /** 按原始字节原子写入（同步备份/恢复保留非 UTF-8 原文） */
+  writeFileAtomic?(path: string, content: Uint8Array): Promise<void>;
   /** 独占创建并写入文件；文件已存在时返回 false，不覆盖原内容 */
   writeTextFileExclusive?(path: string, content: string): Promise<boolean>;
   mkdirp(path: string): Promise<void>;

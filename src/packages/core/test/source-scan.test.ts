@@ -65,6 +65,31 @@ describe('源仓库扫描', () => {
     expect(result.skills).toHaveLength(1);
     expect(result.warnings.some((item) => item.includes('超大文件'))).toBe(true);
   });
+
+  it('非有效 UTF-8 的 SKILL.md 标为 invalid 而不是静默乱码', async () => {
+    const memory = createMemoryFs({
+      [`${ROOT}/bad/LICENSE`]: 'MIT',
+    });
+    memory.binaryFiles.set(
+      `${ROOT}/bad/SKILL.md`,
+      Uint8Array.from([0xd6, 0xd0, 0xce, 0xc4]),
+    );
+    await memory.fs.mkdirp(`${ROOT}/bad`);
+    const result = await scanSourceRepo(memory.fs, ROOT);
+    expect(result.skills).toHaveLength(1);
+    expect(result.skills[0]?.status).toBe('invalid');
+    expect(result.skills[0]?.error).toContain('UTF-8');
+  });
+
+  it('非 UTF-8 的 LICENSE 不导致源扫描崩溃', async () => {
+    const memory = createMemoryFs({
+      [`${ROOT}/alpha/SKILL.md`]: SKILL('alpha', 'alpha'),
+    });
+    memory.binaryFiles.set(`${ROOT}/LICENSE`, Uint8Array.from([0xd6, 0xd0, 0xce, 0xc4]));
+    const result = await scanSourceRepo(memory.fs, ROOT);
+    expect(result.license).toBeNull();
+    expect(result.skills).toHaveLength(1);
+  });
 });
 
 describe('技能目录 hash', () => {

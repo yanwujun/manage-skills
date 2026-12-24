@@ -8,8 +8,8 @@ export function createNodeDeps(manageSkillsDir: string): SyncFsDeps {
     async getManageSkillsDir() {
       return manageSkillsDir;
     },
-    async readTextFile(path: string) {
-      return readFile(path, 'utf8');
+    async readFileBytes(path: string) {
+      return new Uint8Array(await readFile(path));
     },
     async statPath(path: string) {
       try {
@@ -24,12 +24,15 @@ export function createNodeDeps(manageSkillsDir: string): SyncFsDeps {
     },
     async copyFile(from: string, to: string) {
       await mkdir(dirname(to), { recursive: true });
-      const content = await readFile(from, 'utf8');
-      await writeFile(to, content, 'utf8');
+      await writeFile(to, await readFile(from));
     },
     async writeTextFileAtomic(path: string, content: string) {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, content, 'utf8');
+    },
+    async writeFileAtomicBytes(path: string, content: Uint8Array) {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, content);
     },
     async removeFile(path: string) {
       await rm(path, { force: true });

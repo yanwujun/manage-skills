@@ -119,7 +119,7 @@ export async function runEvalCompare(options: EvalCompareOptions): Promise<numbe
   const env = createPlatformEnv();
   const fs = createNodeFs();
 
-  let runner: { command: string; args: string[] };
+  let runner: ReturnType<typeof resolveEvalRunner>;
   try {
     const config = await readConfig(fs, env.homedir);
     runner = resolveEvalRunner(config.evalRunner);
@@ -201,12 +201,18 @@ export async function runEvalCompare(options: EvalCompareOptions): Promise<numbe
   const runtime: EvalRuntime = {
     createWorkspace: (label, skillName, content) => workspace.create(label, skillName, content),
     run: (cwd, prompt, timeoutMs) =>
-      runCommand(executable, runner.args, { cwd, prompt, timeoutMs }),
+      runCommand(executable, runner.args, {
+        cwd,
+        prompt,
+        timeoutMs,
+        input: runner.input,
+      }),
     judge: async (input) => {
       const output = await runCommand(executable, runner.args, {
         cwd: process.cwd(),
         prompt: buildJudgePrompt(input),
         timeoutMs: DEFAULT_EVAL_TIMEOUT_MS,
+        input: runner.input,
       });
       if (output.timedOut) return { pass: false, reason: '裁判调用超时' };
       if (output.error) return { pass: false, reason: `裁判调用失败：${output.error}` };

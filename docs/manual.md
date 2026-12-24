@@ -277,6 +277,8 @@ npx manage-skills version bump pdf-toolkit --kind patch --note "调整触发词"
 npx manage-skills eval compare pdf-toolkit --runs 1 --yes
 ```
 
+评测提示词默认通过 stdin 传给外部 CLI；若外部 CLI 只接受命令行参数，可在 `config.json` 的 `evalRunner` 中设置 `"input": "argv"`。详见 [eval.md](./eval.md)。
+
 ### 5.5 给英文技能补中文译文
 
 ```bash

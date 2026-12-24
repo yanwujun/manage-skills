@@ -193,6 +193,34 @@ describe('改名副本归档（执行与恢复，临时目录）', () => {
     }
   });
 
+  it('非 UTF-8 字节按原始字节备份并写入，不经过文本解码', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'msk-bytes-'));
+    try {
+      const sourcePath = join(root, 'skills', 'src', 'SKILL.md');
+      const targetPath = join(root, 'skills', 'dst', 'SKILL.md');
+      const sourceBytes = Buffer.from([0x2d, 0x2d, 0x2d, 0x0a, 0xff, 0xfe, 0x41, 0x0a]);
+      const oldBytes = Buffer.from([0x2d, 0x2d, 0x2d, 0x0a, 0xc3, 0x28, 0x0a]);
+      await mkdir(join(root, 'skills', 'src'), { recursive: true });
+      await mkdir(join(root, 'skills', 'dst'), { recursive: true });
+      await writeFile(sourcePath, sourceBytes);
+      await writeFile(targetPath, oldBytes);
+      const source = record(sourcePath, 'demo', 'hs');
+      const target = record(targetPath, 'demo', 'ht');
+      const queue = buildSyncQueue([source, target], { demo: source.path });
+
+      const outcome = await executeSyncQueue(queue, () => undefined, createNodeDeps(join(root, '.manage-skills')));
+
+      expect(outcome.summary).toMatchObject({ updated: 1, failed: 0 });
+      expect(Buffer.from(await readFile(targetPath))).toEqual(sourceBytes);
+      const manifest = JSON.parse(await readFile(join(outcome.backupDir, 'manifest.json'), 'utf8')) as {
+        entries: Array<{ backupPath: string }>;
+      };
+      expect(Buffer.from(await readFile(manifest.entries[0]!.backupPath))).toEqual(oldBytes);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('目标在预演与执行之间已消失时记为 skipped，不影响其它条目', async () => {
     const root = await mkdtemp(join(tmpdir(), 'msk-archive-missing-'));
     try {

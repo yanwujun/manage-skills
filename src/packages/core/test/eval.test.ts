@@ -48,23 +48,35 @@ function caseSet(cases: EvalCaseSet['cases']): EvalCaseSet {
 }
 
 describe('resolveEvalRunner', () => {
-  it('缺省使用 claude 非交互 JSON 输出', () => {
+  it('缺省使用 claude 非交互 JSON 输出与 stdin 传 prompt', () => {
     expect(resolveEvalRunner()).toEqual({
       command: 'claude',
       args: ['-p', '--output-format', 'json'],
+      input: 'stdin',
     });
   });
 
-  it('可覆盖命令与参数', () => {
+  it('可覆盖命令、参数与输入方式', () => {
     expect(resolveEvalRunner({ command: 'fake', args: ['--x'] })).toEqual({
       command: 'fake',
       args: ['--x'],
+      input: 'stdin',
+    });
+    expect(
+      resolveEvalRunner({ command: 'fake', args: ['--x'], input: 'argv' }),
+    ).toEqual({
+      command: 'fake',
+      args: ['--x'],
+      input: 'argv',
     });
   });
 
   it('非法字段报错并指出字段名', () => {
     expect(() => resolveEvalRunner({ command: '  ' })).toThrow('evalRunner.command');
     expect(() => resolveEvalRunner({ args: [1 as unknown as string] })).toThrow('evalRunner.args');
+    expect(() =>
+      resolveEvalRunner({ input: 'pipe' as unknown as 'stdin' }),
+    ).toThrow('evalRunner.input');
   });
 });
 

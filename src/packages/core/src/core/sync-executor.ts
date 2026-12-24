@@ -1,5 +1,5 @@
 import { sha256Hex } from '../utils/sha256.js';
-import { utf8Decode } from '../utils/encoding.js';
+import { isValidUtf8 } from '../utils/encoding.js';
 import { baseName, dirName, isUnderPath, joinPath, normalizePath } from '../utils/path.js';
 import type { FileSystem } from '../utils/fs.js';
 import type { SyncPlan, SyncPlanItem } from './sync.js';
@@ -185,13 +185,15 @@ async function executeItem(
     }
 
     const sourceBytes = await fs.readFile(item.sourcePath);
-    const content = utf8Decode(sourceBytes);
+    if (!isValidUtf8(sourceBytes)) {
+      return { ...base, status: 'failed', reason: '来源文件不是有效 UTF-8 编码' };
+    }
 
     if (targetExists) {
       const oldBytes = await fs.readFile(item.targetPath);
       const backupPath = joinPath(backupDir, backupName(item.targetPath, backupIndex));
       await fs.mkdirp(backupDir);
-      await fs.writeTextFileAtomic(backupPath, utf8Decode(oldBytes));
+      await fs.writeFileAtomic!(backupPath, oldBytes);
       await appendBackup({
         skillName: item.skillName,
         originalPath: item.targetPath,
@@ -206,7 +208,7 @@ async function executeItem(
       if (targetExists) await fs.removeFile?.(item.targetPath);
       await fs.symlink(item.sourcePath, item.targetPath);
     } else {
-      await fs.writeTextFileAtomic(item.targetPath, content);
+      await fs.writeFileAtomic!(item.targetPath, sourceBytes);
     }
     return { ...base, status: targetExists ? 'updated' : 'created' };
   } catch (error) {
@@ -234,6 +236,9 @@ export async function executeSyncPlan(
   }
   if (!fs.writeTextFileExclusive) {
     throw new Error('文件系统缺少独占创建能力，拒绝执行同步（无法保证执行锁原子性）');
+  }
+  if (!fs.writeFileAtomic) {
+    throw new Error('文件系统缺少字节级原子写入能力，拒绝执行同步（无法保证备份与写入的字节保真）');
   }
 
   const now = options.now ?? new Date();
@@ -335,6 +340,9 @@ export async function restoreBackup(
   if (!fs.lstat || !fs.realpath) {
     throw new Error('文件系统缺少 lstat/realpath 能力，拒绝恢复');
   }
+  if (!fs.writeFileAtomic) {
+    throw new Error('文件系统缺少字节级原子写入能力，拒绝恢复');
+  }
 
   const normalizedBackupDir = normalizePath(backupDir);
   const realBackupDir = await canonicalPath(fs, normalizedBackupDir);
@@ -421,13 +429,13 @@ export async function restoreBackup(
       if (current?.isFile) {
         const currentBytes = await fs.readFile(originalPath);
         await fs.mkdirp(preRestoreDir);
-        await fs.writeTextFileAtomic(
+        await fs.writeFileAtomic(
           joinPath(preRestoreDir, backupName(originalPath, index)),
-          utf8Decode(currentBytes),
+          currentBytes,
         );
       }
       await fs.mkdirp(dirName(originalPath));
-      await fs.writeTextFileAtomic(originalPath, utf8Decode(backupBytes));
+      await fs.writeFileAtomic(originalPath, backupBytes);
       results.push({ path: originalPath, status: 'restored' });
     } catch (error) {
       results.push(
@@ -455,10 +463,13 @@ export async function pruneSkill(
   const stat = await fs.stat(targetPath);
   if (!stat?.isFile) return { pruned: false };
 
+  if (!fs.writeFileAtomic) {
+    throw new Error('文件系统缺少字节级原子写入能力，拒绝删除（无法保真备份）');
+  }
   const backupDir = joinPath(options.backupRoot, `prune-${timestampOf(options.now ?? new Date())}`);
   const backupPath = joinPath(backupDir, backupName(targetPath, 0));
   await fs.mkdirp(backupDir);
-  await fs.writeTextFileAtomic(backupPath, await fs.readTextFile(targetPath));
+  await fs.writeFileAtomic(backupPath, await fs.readFile(targetPath));
   await fs.removeFile?.(targetPath);
   return { pruned: true, backupPath };
 }

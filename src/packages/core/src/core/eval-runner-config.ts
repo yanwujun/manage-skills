@@ -3,6 +3,7 @@ import type { EvalRunnerConfig } from '../types/index.js';
 export const DEFAULT_EVAL_RUNNER: Required<EvalRunnerConfig> = {
   command: 'claude',
   args: ['-p', '--output-format', 'json'],
+  input: 'stdin',
 };
 
 /** 校验并补全评测执行器配置；字段非法时报错并指出具体字段。 */
@@ -21,5 +22,10 @@ export function resolveEvalRunner(
     throw new Error('evalRunner.args 必须是字符串数组');
   }
 
-  return { command: command.trim(), args: [...args] };
+  const input = config.input ?? DEFAULT_EVAL_RUNNER.input;
+  if (input !== 'stdin' && input !== 'argv') {
+    throw new Error("evalRunner.input 必须是 'stdin' 或 'argv'");
+  }
+
+  return { command: command.trim(), args: [...args], input };
 }

@@ -45,6 +45,11 @@ const backend = vi.hoisted(() => {
       version: '0.0.1',
     }),
     read_text_file: (args) => state.files.get(norm(String(args.path))) ?? Promise.reject(new Error('missing')),
+    read_file_bytes: (args) => {
+      const content = state.files.get(norm(String(args.path)));
+      if (content === undefined) return Promise.reject(new Error('missing'));
+      return Array.from(new TextEncoder().encode(content));
+    },
     write_text_file_atomic: (args) => {
       const path = norm(String(args.path));
       addDir(parent(path));

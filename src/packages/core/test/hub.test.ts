@@ -76,6 +76,20 @@ describe('scanHub', () => {
     const result = await scanHub(memory.fs, '/hub');
     expect(result.skills).toHaveLength(1);
   });
+
+  it('非有效 UTF-8 的 hub 技能跳过并报告为 invalid', async () => {
+    const memory = createMemoryFs({
+      '/hub/alpha/SKILL.md': contentOf('alpha'),
+    });
+    memory.binaryFiles.set('/hub/gbk/SKILL.md', Uint8Array.from([0xd6, 0xd0, 0xce, 0xc4]));
+    await memory.fs.mkdirp('/hub/gbk');
+    const result = await scanHub(memory.fs, '/hub');
+    expect(result.skills.map((skill) => skill.name)).toEqual(['alpha']);
+    expect(result.invalid).toMatchObject([
+      { name: 'gbk', path: '/hub/gbk/SKILL.md' },
+    ]);
+    expect(result.invalid[0]?.reason).toContain('UTF-8');
+  });
 });
 
 describe('buildHubDiff', () => {

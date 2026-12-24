@@ -36,7 +36,8 @@ export async function createLink(
 ): Promise<void> {
   await fs.mkdirp(dirName(targetPath));
   if (mode === 'copy') {
-    await fs.writeTextFileAtomic(targetPath, await fs.readTextFile(sourcePath));
+    if (fs.writeFileAtomic) await fs.writeFileAtomic(targetPath, await fs.readFile(sourcePath));
+    else await fs.writeTextFileAtomic(targetPath, await fs.readTextFile(sourcePath));
     return;
   }
   if (!fs.symlink) {
@@ -80,7 +81,8 @@ export async function switchLinkMode(
   );
   await fs.mkdirp(options.backupDir);
   if (previous === 'copy') {
-    await fs.writeTextFileAtomic(backupPath, await fs.readTextFile(targetPath));
+    if (fs.writeFileAtomic) await fs.writeFileAtomic(backupPath, await fs.readFile(targetPath));
+    else await fs.writeTextFileAtomic(backupPath, await fs.readTextFile(targetPath));
   } else if (fs.readlink) {
     await fs.writeTextFileAtomic(backupPath, `symlink -> ${await fs.readlink(targetPath)}\n`);
   }

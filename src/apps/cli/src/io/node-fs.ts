@@ -52,6 +52,11 @@ export function createNodeFs(): FileSystem {
       await fsp.writeFile(tmp, content, 'utf8');
       await fsp.rename(tmp, path);
     },
+    async writeFileAtomic(path, content) {
+      const tmp = `${path}.tmp-${Date.now()}`;
+      await fsp.writeFile(tmp, content);
+      await fsp.rename(tmp, path);
+    },
     async writeTextFileExclusive(path, content) {
       try {
         const handle = await fsp.open(path, 'wx');

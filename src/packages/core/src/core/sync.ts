@@ -46,11 +46,12 @@ export interface SyncPlan {
   direction: SyncDirection;
   items: SyncPlanItem[];
   counts: SyncPlanCounts;
-  /** 因只读来源、未审或非法名称被排除的技能 */
+  /** 因只读来源、未审、非法名称或编码无效被排除的技能 */
   excluded?: {
     source: number;
     unreviewed: number;
     invalid?: number;
+    encoding?: number;
     names: string[];
   };
 }
@@ -131,12 +132,23 @@ export async function buildSyncPlan(
   const targets = options.targets ?? [];
 
   const excludedByName = new Map<string, SkillRecord[]>();
-  const excluded: { source: number; unreviewed: number; invalid: number; names: string[] } = {
+  const excluded: {
+    source: number;
+    unreviewed: number;
+    invalid: number;
+    encoding: number;
+    names: string[];
+  } = {
     source: 0,
     unreviewed: 0,
     invalid: 0,
+    encoding: 0,
     names: [],
   };
+  for (const invalid of hub.invalid) {
+    excluded.encoding += 1;
+    excluded.names.push(invalid.name);
+  }
   const hubByName = new Map<string, (typeof hub.skills)[number]>();
   for (const skill of hub.skills) {
     if (!isSafeSkillName(skill.name)) {
@@ -324,12 +336,13 @@ export async function buildSyncPlan(
     direction,
     items,
     counts,
-    ...(excluded.source || excluded.unreviewed || excluded.invalid
+    ...(excluded.source || excluded.unreviewed || excluded.invalid || excluded.encoding
       ? {
           excluded: {
             source: excluded.source,
             unreviewed: excluded.unreviewed,
             ...(excluded.invalid ? { invalid: excluded.invalid } : {}),
+            ...(excluded.encoding ? { encoding: excluded.encoding } : {}),
             names: excluded.names,
           },
         }
@@ -351,12 +364,16 @@ export function previewSyncPlan(plan: SyncPlan): SyncPreview {
   });
   if (
     plan.excluded &&
-    (plan.excluded.source || plan.excluded.unreviewed || plan.excluded.invalid)
+    (plan.excluded.source ||
+      plan.excluded.unreviewed ||
+      plan.excluded.invalid ||
+      plan.excluded.encoding)
   ) {
     const parts: string[] = [];
     if (plan.excluded.source) parts.push(`源仓库技能 ${plan.excluded.source} 个`);
     if (plan.excluded.unreviewed) parts.push(`未审技能 ${plan.excluded.unreviewed} 个`);
     if (plan.excluded.invalid) parts.push(`非法名称技能 ${plan.excluded.invalid} 个`);
+    if (plan.excluded.encoding) parts.push(`编码无效技能 ${plan.excluded.encoding} 个`);
     const names = plan.excluded.names.slice(0, 10).join('、');
     lines.unshift(`[排除] ${parts.join('，')}：${names}${plan.excluded.names.length > 10 ? '…' : ''}`);
   }

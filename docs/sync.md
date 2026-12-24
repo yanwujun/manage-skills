@@ -39,7 +39,8 @@ pull 的落点规则：
 - 更新已有技能：写回 hub 中该技能现有路径（`hubSkill.path`），不会改布局；
 - 回收新技能：按 hub 现有布局拼接目标：`root` 布局为 `<hub>/<技能名>/SKILL.md`，`skills/` 与 `kept/` 布局分别为 `<hub>/<layout>/<技能名>/SKILL.md`；
 - 只读 hub 仅限共享/缓存目录（`~/.agents/skills`、`~/.manage-skills/cache/sources`、`~/.manage-skills/cache/hub`），用户自有 hub 可正常 pull 写入；
-- 非法技能名（空、`.`、`..`、含 `/`、`\`、`:`、控制字符或首尾空白）会被排除并在预演中提示 `[排除] … 非法名称技能 N 个`。
+- 非法技能名（空、`.`、`..`、含 `/`、`\`、`:`、控制字符或首尾空白）会被排除并在预演中提示 `[排除] … 非法名称技能 N 个`；
+- hub 中 `SKILL.md` 非有效 UTF-8 的技能会被扫描标为无效并从计划排除，预演提示 `[排除] … 编码无效技能 N 个`。
 
 输出示例：
 
@@ -62,8 +63,8 @@ npx manage-skills sync apply --plan ~/.manage-skills/plans/plan-mwvtc4ed.json
 1. 校验来源与目标文件 hash 与计划快照一致，不一致的条目跳过；
 2. 对来源、目标路径做词法归一与真实路径校验：目标与来源必须位于授权目录内（CLI 为各 agent 实例根；pull 方向额外包含计划中的 `hubRoot`），目标不得位于只读 hub 之下、不得是符号链接；缺少 `lstat` / `realpath` 能力时直接拒绝执行；
 3. 通过独占创建 `~/.manage-skills/backups/.lock` 获取执行锁（内容包含获取时间 `acquiredAt` 与持有者 `owner`，CLI 传入 `cli:<pid>`），锁已存在时不写任何目标；结束或异常时在 `finally` 中释放本次锁；
-4. 把将被覆盖的文件备份到 `~/.manage-skills/backups/<时间戳>/`，每写入一条备份条目立即原子重写 `manifest.json`，避免中途失败导致清单与备份不一致；
-5. 逐条写入，单条失败（含读取/写入异常）只记该条 `failed`，不影响其余条目。
+4. 把将被覆盖的文件按**原始字节**备份到 `~/.manage-skills/backups/<时间戳>/`（不经文本解码），每写入一条备份条目立即原子重写 `manifest.json`，避免中途失败导致清单与备份不一致；来源文件不是有效 UTF-8 时该条记为 `failed`，不写入乱码；
+5. 逐条按原始字节原子写入，单条失败（含读取/编码/写入异常）只记该条 `failed`，不影响其余条目。
 
 结果输出 created / updated / skipped / failed 及失败原因。
 
@@ -82,6 +83,7 @@ npx manage-skills sync restore --backup ~/.manage-skills/backups/2026-11-25_15-3
 - 授权根目录由 CLI 推导：`discoverInstances` 得到的各 agent 实例根，加上 `manifest.planId` 对应且校验通过的计划快照中的 `hubRoot`；不信任 manifest 自带的任何根目录字段；
 - 逐条校验 `backupPath` 位于备份目录真实路径内且为常规文件，`originalPath` 位于授权根真实路径内且不是符号链接，备份文件字节的 sha256 必须等于 `entry.hash`；
 - 任一项不通过只把该条记为 `failed` 并输出原因，不执行该条的 pre-restore 备份，也不写入目标；其余合法条目继续恢复；
+- 备份与恢复都按原始字节读写，非 UTF-8 文件（如 GBK 编码）恢复后字节与原文一致；文件系统缺少字节级原子写能力时同步与恢复直接拒绝执行；
 - 恢复前会把当前状态二次备份到 `<备份目录>/pre-restore/<时间戳>/`，避免「恢复本身造成丢失」；有失败条目时 CLI 退出码为 2。
 
 ## 安全边界
@@ -96,6 +98,7 @@ npx manage-skills sync restore --backup ~/.manage-skills/backups/2026-11-25_15-3
 | 不覆盖计划外改动 | 执行前 hash 复核，目标被外部修改则跳过该条 |
 | 并发保护 | 独占创建 `.lock`（含获取时间与持有者）；异常退出后可手动删除后重试 |
 | 恢复校验 | 只恢复授权根内且清单 hash 一致的条目；非法条目失败且不写入 |
+| 编码保真 | 备份、写入、恢复、prune 均按原始字节处理；来源非 UTF-8 显式失败，非法 UTF-8 hub 技能不进入计划 |
 
 ## 范围限制
 

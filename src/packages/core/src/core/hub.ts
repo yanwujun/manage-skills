@@ -1,6 +1,6 @@
 import { parseSkillFile } from './frontmatter.js';
 import { sha256Hex } from '../utils/sha256.js';
-import { utf8Decode } from '../utils/encoding.js';
+import { isValidUtf8, utf8Decode } from '../utils/encoding.js';
 import { joinPath, baseName } from '../utils/path.js';
 import type { FileSystemReader } from '../utils/fs.js';
 import type { AgentId, SkillRecord } from '../types/index.js';
@@ -16,9 +16,16 @@ export interface HubSkill {
   mtimeMs: number;
 }
 
+export interface HubInvalidSkill {
+  name: string;
+  path: string;
+  reason: string;
+}
+
 export interface HubScanResult {
   layout: HubLayout;
   skills: HubSkill[];
+  invalid: HubInvalidSkill[];
 }
 
 export interface DiffSide {
@@ -66,20 +73,25 @@ async function readHubSkill(
   fs: FileSystemReader,
   root: string,
   dirName: string,
-): Promise<HubSkill | null> {
+): Promise<{ skill?: HubSkill; invalid?: HubInvalidSkill }> {
   const path = joinPath(root, dirName, 'SKILL.md');
   const stat = await fs.stat(path);
-  if (!stat || !stat.isFile) return null;
+  if (!stat || !stat.isFile) return {};
 
   const bytes = await fs.readFile(path);
+  if (!isValidUtf8(bytes)) {
+    return { invalid: { name: dirName, path, reason: '文件不是有效 UTF-8 编码' } };
+  }
   const parsed = parseSkillFile(utf8Decode(bytes));
   return {
-    name: parsed.frontmatter.name ?? dirName,
-    path,
-    relativePath: joinPath(dirName, 'SKILL.md'),
-    hash: sha256Hex(bytes),
-    size: stat.size,
-    mtimeMs: stat.mtimeMs,
+    skill: {
+      name: parsed.frontmatter.name ?? dirName,
+      path,
+      relativePath: joinPath(dirName, 'SKILL.md'),
+      hash: sha256Hex(bytes),
+      size: stat.size,
+      mtimeMs: stat.mtimeMs,
+    },
   };
 }
 
@@ -96,14 +108,17 @@ export async function scanHub(fs: FileSystemReader, hubRoot: string): Promise<Hu
 
   const entries = await fs.readDir(scanRoot);
   const skills: HubSkill[] = [];
+  const invalid: HubInvalidSkill[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory) continue;
-    const skill = await readHubSkill(fs, scanRoot, entry.name);
-    if (skill) skills.push(skill);
+    const result = await readHubSkill(fs, scanRoot, entry.name);
+    if (result.skill) skills.push(result.skill);
+    if (result.invalid) invalid.push(result.invalid);
   }
 
   skills.sort((a, b) => a.name.localeCompare(b.name));
-  return { layout, skills };
+  invalid.sort((a, b) => a.name.localeCompare(b.name));
+  return { layout, skills, invalid };
 }
 
 function recordToSpoke(record: SkillRecord): DiffSide & { instanceId: string; agent: AgentId } {

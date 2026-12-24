@@ -56,10 +56,11 @@ npx manage-skills eval compare pdf-toolkit --runs 1 --yes
 - 命令可在 `~/.manage-skills/config.json` 覆盖：
 
 ```json
-{ "evalRunner": { "command": "claude", "args": ["-p", "--output-format", "json"] } }
+{ "evalRunner": { "command": "claude", "args": ["-p", "--output-format", "json"], "input": "stdin" } }
 ```
 
-- Windows 下会自动按 `PATHEXT` 解析 `.cmd` / `.exe`，不使用 shell，避免提示词中的引号被解释；
+- 提示词默认通过 stdin 传入（`"input": "stdin"`），避免命令行长度上限与选项误解析；若外部 CLI 不支持 stdin 读取提示词，可设置 `"input": "argv"` 回退，此时提示词上限 20,000 字符，以 `-` 开头时会自动补 `--`；
+- Windows 下会自动按 `PATHEXT` 解析 `.cmd` / `.exe`；`.exe` 直接启动不经过 shell，`.cmd` / `.bat` 通过 `cmd.exe /d /s /c` 并正确转义参数启动，避免 `spawn EINVAL`；
 - 单条用例超时或执行失败计为未通过，不中断整轮；
 - `--keep` 保留临时工作区并输出路径，便于排查；
 - manage-skills 自身不发起网络请求，网络请求由被拉起的外部 CLI 发出。

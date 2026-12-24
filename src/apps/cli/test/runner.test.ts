@@ -92,11 +92,16 @@ describe('resolveExecutable', () => {
 });
 
 describe('runCommand', () => {
-  it('成功时解析 JSON 结果', async () => {
-    const { script } = await fakeScript(
-      `const prompt = process.argv[process.argv.length - 1];
-process.stdout.write(JSON.stringify({ result: 'OK:' + prompt, total_cost_usd: 0.02, usage: { input_tokens: 4, output_tokens: 6 } }));`,
-    );
+  const stdinJsonScript = (prefix: string): string =>
+    `let data = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { data += chunk; });
+process.stdin.on('end', () => {
+  process.stdout.write(JSON.stringify({ result: ${prefix} + data, total_cost_usd: 0.02, usage: { input_tokens: 4, output_tokens: 6 } }));
+});`;
+
+  it('默认通过 stdin 传 prompt 并解析 JSON 结果', async () => {
+    const { script } = await fakeScript(stdinJsonScript(`'OK:'`));
     const output = await runCommand(process.execPath, [script], {
       cwd: tmpdir(),
       prompt: 'hello',
@@ -108,8 +113,58 @@ process.stdout.write(JSON.stringify({ result: 'OK:' + prompt, total_cost_usd: 0.
     expect(output.timedOut).toBe(false);
   });
 
+  it('stdin 可传超长提示词与 - 开头正文', async () => {
+    const { script } = await fakeScript(stdinJsonScript(`'OK:'`));
+    const prompt = `-${'x'.repeat(25_000)}`;
+    const output = await runCommand(process.execPath, [script], {
+      cwd: tmpdir(),
+      prompt,
+      timeoutMs: 10_000,
+    });
+    expect(output.text).toBe(`OK:${prompt}`);
+    expect(output.error).toBeUndefined();
+  });
+
+  it('argv 模式把 prompt 追加为最后一个参数', async () => {
+    const { script } = await fakeScript(
+      `process.stdout.write(JSON.stringify({ result: 'OK:' + process.argv[process.argv.length - 1] }));`,
+    );
+    const output = await runCommand(process.execPath, [script], {
+      cwd: tmpdir(),
+      prompt: 'hello',
+      timeoutMs: 10_000,
+      input: 'argv',
+    });
+    expect(output.text).toBe('OK:hello');
+  });
+
+  it('argv 模式为 - 开头的 prompt 补 -- 分隔符', async () => {
+    const { script } = await fakeScript(
+      `process.stdout.write(JSON.stringify({ result: process.argv.slice(2).join('|') }));`,
+    );
+    const output = await runCommand(process.execPath, [script], {
+      cwd: tmpdir(),
+      prompt: '-dash',
+      timeoutMs: 10_000,
+      input: 'argv',
+    });
+    expect(output.text).toBe('--|-dash');
+  });
+
+  it('argv 模式提示词过长时返回错误且不启动进程', async () => {
+    const { script } = await fakeScript(`process.stdout.write('should not run');`);
+    const output = await runCommand(process.execPath, [script], {
+      cwd: tmpdir(),
+      prompt: 'x'.repeat(20_001),
+      timeoutMs: 10_000,
+      input: 'argv',
+    });
+    expect(output.error).toContain('argv 模式上限');
+    expect(output.text).toBe('');
+  });
+
   it('非 JSON 输出保留原文', async () => {
-    const { script } = await fakeScript(`process.stdout.write('plain');`);
+    const { script } = await fakeScript(`process.stdin.resume(); process.stdout.write('plain');`);
     const output = await runCommand(process.execPath, [script], {
       cwd: tmpdir(),
       prompt: 'x',
@@ -137,6 +192,31 @@ process.stdout.write(JSON.stringify({ result: 'OK:' + prompt, total_cost_usd: 0.
     });
     expect(output.exitCode).toBe(3);
     expect(output.error).toBeTruthy();
+  });
+
+  it.skipIf(process.platform !== 'win32')('Windows 下 .cmd 运行器可正常启动并读取 stdin', async () => {
+    const dir = await tempDir();
+    const script = join(dir, 'fake.mjs');
+    await writeFile(
+      script,
+      `let data = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { data += chunk; });
+process.stdin.on('end', () => {
+  process.stdout.write(JSON.stringify({ result: data + '|' + process.argv.slice(2).join('|') }));
+});`,
+      'utf8',
+    );
+    const cmd = join(dir, 'fake-runner.cmd');
+    await writeFile(cmd, `@echo off\r\n"${process.execPath}" "%~dp0fake.mjs" %*\r\n`, 'utf8');
+    const resolved = await resolveExecutable(cmd);
+    const output = await runCommand(resolved, ['-p', '--output-format', 'json'], {
+      cwd: dir,
+      prompt: '-hello',
+      timeoutMs: 10_000,
+    });
+    expect(output.error).toBeUndefined();
+    expect(output.text).toBe('-hello|-p|--output-format|json');
   });
 });
 

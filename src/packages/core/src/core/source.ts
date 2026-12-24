@@ -1,5 +1,5 @@
 import { sha256Hex } from '../utils/sha256.js';
-import { utf8Decode, utf8Encode } from '../utils/encoding.js';
+import { isValidUtf8, utf8Decode, utf8Encode } from '../utils/encoding.js';
 import { baseName, joinPath } from '../utils/path.js';
 import type { FileSystemReader } from '../utils/fs.js';
 import type { SkillFrontmatter, SkillRecord, SourceConfig, SkillStatus } from '../types/index.js';
@@ -96,7 +96,9 @@ export async function readSourceLicense(
   for (const name of candidates) {
     const stat = await fs.stat(joinPath(root, name));
     if (!stat?.isFile) continue;
-    const text = utf8Decode(await fs.readFile(joinPath(root, name)));
+    const bytes = await fs.readFile(joinPath(root, name));
+    if (!isValidUtf8(bytes)) continue;
+    const text = utf8Decode(bytes);
     const firstLine = text
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -221,8 +223,15 @@ export async function scanSourceRepo(
     const skillPath = joinPath(item.abs, 'SKILL.md');
     const stat = await fs.stat(skillPath);
     if (!stat) continue;
-    const text = utf8Decode(await fs.readFile(skillPath));
-    const parsed = parseSkillFile(text);
+    const bytes = await fs.readFile(skillPath);
+    const parsed: { frontmatter: SkillFrontmatter; status: SkillStatus; error?: string } =
+      isValidUtf8(bytes)
+        ? parseSkillFile(utf8Decode(bytes))
+        : {
+            frontmatter: {},
+            status: 'invalid',
+            error: '文件不是有效 UTF-8 编码',
+          };
     const hash = await hashSkillDirectory(fs, item.abs, { maxFileBytes, maxDepth, warnings });
     skills.push({
       relativeDir,

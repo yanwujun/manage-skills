@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildSyncPlan,
   executeSyncPlan,
+  normalizePath,
   pruneSkill,
   restoreBackup,
   sha256Hex,
@@ -185,9 +186,9 @@ describe('备份与结果', () => {
     const plan = await planFor(memory);
     const failing: FileSystem = {
       ...memory.fs,
-      async writeTextFileAtomic(path, value) {
+      async writeFileAtomic(path, value) {
         if (path === SPOKE_SKILL) throw new Error('EACCES');
-        return memory.fs.writeTextFileAtomic(path, value);
+        return memory.fs.writeFileAtomic!(path, value);
       },
     };
     const report = await executeSyncPlan(failing, plan, { backupRoot: BACKUP_ROOT });
@@ -350,9 +351,9 @@ describe('路径门禁与异常隔离', () => {
     const plan = await planFor(memory);
     const failing: FileSystem = {
       ...memory.fs,
-      async writeTextFileAtomic(path, value) {
+      async writeFileAtomic(path, value) {
         if (path === SPOKE_SKILL) throw new Error('EACCES');
-        return memory.fs.writeTextFileAtomic(path, value);
+        return memory.fs.writeFileAtomic!(path, value);
       },
     };
     const report = await executeSyncPlan(failing, plan, {
@@ -433,5 +434,95 @@ describe('恢复校验', () => {
     expect(report.restored).toBe(0);
     expect(report.failed).toBe(1);
     expect(report.results[0]?.reason).toContain('未声明允许恢复');
+  });
+});
+
+describe('非 UTF-8 与字节级备份', () => {
+  // GBK 编码的「中文」：不是有效 UTF-8
+  const GBK = Uint8Array.from([0xd6, 0xd0, 0xce, 0xc4]);
+
+  function invalidTargetSetup() {
+    const memory = createMemoryFs({
+      [HUB_SKILL]: content('alpha', '新正文'),
+    });
+    memory.files.delete(SPOKE_SKILL);
+    memory.binaryFiles.set(normalizePath(SPOKE_SKILL), GBK);
+    const record = { ...spoke('旧正文'), hash: sha256Hex(GBK) };
+    return { memory, record };
+  }
+
+  it('覆盖非 UTF-8 目标时按原始字节备份并可原样恢复', async () => {
+    const { memory, record } = invalidTargetSetup();
+    const plan = await buildSyncPlan(memory.fs, '/hub', [record], {
+      selections: { alpha: 'hub' },
+    });
+    const report = await executeSyncPlan(memory.fs, plan, {
+      backupRoot: BACKUP_ROOT,
+      timestamp: 'bytes',
+    });
+
+    expect(report.counts.updated).toBe(1);
+    const manifest = JSON.parse(
+      memory.files.get(`${BACKUP_ROOT}/bytes/manifest.json`) ?? '{}',
+    ) as BackupManifest;
+    expect(manifest.entries).toHaveLength(1);
+    const entry = manifest.entries[0]!;
+    expect(entry.hash).toBe(sha256Hex(GBK));
+    expect(Array.from(memory.binaryFiles.get(normalizePath(entry.backupPath)) ?? [])).toEqual(
+      Array.from(GBK),
+    );
+    expect(memory.files.get(SPOKE_SKILL)).toContain('新正文');
+
+    const restored = await restoreBackup(memory.fs, `${BACKUP_ROOT}/bytes`, manifest, {
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(restored.restored).toBe(1);
+    expect(Array.from(memory.binaryFiles.get(normalizePath(SPOKE_SKILL)) ?? [])).toEqual(
+      Array.from(GBK),
+    );
+
+    const preRestore = [...memory.files.keys(), ...memory.binaryFiles.keys()].filter((key) =>
+      key.includes('/pre-restore/'),
+    );
+    expect(preRestore.length).toBe(1);
+    expect(Array.from(await memory.fs.readFile(preRestore[0]!))).toEqual(
+      Array.from(utf8Encode(content('alpha', '新正文'))),
+    );
+  });
+
+  it('来源不是有效 UTF-8 时记为失败且不中断其他条目', async () => {
+    const memory = createMemoryFs({
+      [HUB_SKILL]: content('alpha', '新正文'),
+      [SPOKE_SKILL]: content('alpha', '旧正文'),
+      [CURSOR_SKILL]: content('alpha', '旧正文'),
+    });
+    const plan = await buildSyncPlan(
+      memory.fs,
+      '/hub',
+      [spoke('旧正文'), cursorSpoke('旧正文')],
+      { selections: { alpha: 'hub' } },
+    );
+    const invalidSource = Uint8Array.from([0xff, 0x00, 0x80]);
+    memory.files.delete(normalizePath(HUB_SKILL));
+    memory.binaryFiles.set(normalizePath(HUB_SKILL), invalidSource);
+    // 保持计划中的来源 hash 与当前内容一致，以命中编码校验
+    for (const item of plan.items) item.sourceHash = sha256Hex(invalidSource);
+    // 另一条也使用同一来源；只验证第一条失败不抛出 RangeError、第二条继续按流程处理
+    const report = await executeSyncPlan(memory.fs, plan, {
+      backupRoot: BACKUP_ROOT,
+      allowedRoots: [CLAUDE_ROOT, CURSOR_ROOT],
+    });
+    expect(report.counts.failed).toBe(2);
+    expect(report.results.every((entry) => entry.reason?.includes('UTF-8'))).toBe(true);
+    expect(memory.files.get(SPOKE_SKILL)).toContain('旧正文');
+  });
+
+  it('缺少字节级原子写入能力时 fail-closed', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    const noBytes: FileSystem = { ...memory.fs, writeFileAtomic: undefined };
+    await expect(executeSyncPlan(noBytes, plan, { backupRoot: BACKUP_ROOT })).rejects.toThrow(
+      '字节级原子写入',
+    );
   });
 });

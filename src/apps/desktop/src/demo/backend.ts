@@ -307,6 +307,8 @@ export async function invokeDemo<T>(
       return statDemo(requirePath(args)) as T;
     case 'realpath':
       return normalize(requirePath(args)) as T;
+    case 'read_file_bytes':
+      return Array.from(encoder.encode(await readTextDemo(requirePath(args)))) as T;
     case 'read_text_file':
       return (await readTextDemo(requirePath(args))) as T;
     case 'read_text_file_preview': {
