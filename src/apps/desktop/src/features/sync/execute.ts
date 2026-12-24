@@ -104,6 +104,20 @@ function errorReason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function targetHashFieldError(item: SyncQueueItem): string | null {
+  if (
+    !Object.prototype.hasOwnProperty.call(item, 'targetHash') ||
+    (item as { targetHash?: unknown }).targetHash === undefined
+  ) {
+    return '计划条目缺少 targetHash，请重新生成计划';
+  }
+  const value: unknown = item.targetHash;
+  if (value !== null && typeof value !== 'string') {
+    return '计划条目 targetHash 类型无效';
+  }
+  return null;
+}
+
 function checkPaths(item: SyncQueueItem, manageSkillsDir: string): string | null {
   const source = normalizePath(item.sourcePath);
   const target = normalizePath(item.targetPath);
@@ -194,8 +208,16 @@ export async function executeSyncQueue(
       }
 
       try {
+        const hashError = targetHashFieldError(item);
         const pathError = checkPaths(item, manageSkillsDir);
-        if (pathError) {
+        if (hashError) {
+          results.push({
+            id: item.id,
+            skillName: item.skillName,
+            status: 'failed',
+            reason: hashError,
+          });
+        } else if (pathError) {
           results.push({
             id: item.id,
             skillName: item.skillName,
@@ -226,19 +248,29 @@ export async function executeSyncQueue(
               reason: '目标不是常规文件，拒绝覆盖',
             });
           } else {
-            const targetBytes = await deps.readFileBytes(item.targetPath);
-            const targetHash = sha256Hex(targetBytes);
-            if (item.targetHash && targetHash !== item.targetHash) {
+            const expectedTargetHash = item.targetHash;
+            if (expectedTargetHash === null || expectedTargetHash.length === 0) {
               results.push({
                 id: item.id,
                 skillName: item.skillName,
                 status: 'skipped',
-                reason: '目标文件在计划后被修改',
+                reason: '计划缺少有效的目标哈希或目标在计划后变化，拒绝归档',
               });
             } else {
-              await backupTarget(index, item, 'archive', targetBytes);
-              await deps.removeFile(item.targetPath);
-              results.push({ id: item.id, skillName: item.skillName, status: 'archived' });
+              const targetBytes = await deps.readFileBytes(item.targetPath);
+              const targetHash = sha256Hex(targetBytes);
+              if (targetHash !== expectedTargetHash) {
+                results.push({
+                  id: item.id,
+                  skillName: item.skillName,
+                  status: 'skipped',
+                  reason: '目标文件在计划后被修改',
+                });
+              } else {
+                await backupTarget(index, item, 'archive', targetBytes);
+                await deps.removeFile(item.targetPath);
+                results.push({ id: item.id, skillName: item.skillName, status: 'archived' });
+              }
             }
           }
         } else {
@@ -268,8 +300,29 @@ export async function executeSyncQueue(
                 reason: '目标不是常规文件，拒绝覆盖',
               });
             } else {
+              const expectedTargetHash = item.targetHash;
               const targetExists = Boolean(target);
               if (targetExists) {
+                if (expectedTargetHash === null) {
+                  results.push({
+                    id: item.id,
+                    skillName: item.skillName,
+                    status: 'skipped',
+                    reason: '目标在计划后出现，拒绝覆盖',
+                  });
+                  onProgress(index + 1, items.length);
+                  continue;
+                }
+                if (expectedTargetHash.length === 0) {
+                  results.push({
+                    id: item.id,
+                    skillName: item.skillName,
+                    status: 'skipped',
+                    reason: '计划缺少有效的目标哈希，拒绝覆盖',
+                  });
+                  onProgress(index + 1, items.length);
+                  continue;
+                }
                 const targetBytes = await deps.readFileBytes(item.targetPath);
                 const targetHash = sha256Hex(targetBytes);
                 if (targetHash === sourceHash) {
@@ -282,7 +335,7 @@ export async function executeSyncQueue(
                   onProgress(index + 1, items.length);
                   continue;
                 }
-                if (item.targetHash && targetHash !== item.targetHash) {
+                if (targetHash !== expectedTargetHash) {
                   results.push({
                     id: item.id,
                     skillName: item.skillName,
@@ -293,6 +346,15 @@ export async function executeSyncQueue(
                   continue;
                 }
                 await backupTarget(index, item, 'update', targetBytes);
+              } else if (expectedTargetHash !== null) {
+                results.push({
+                  id: item.id,
+                  skillName: item.skillName,
+                  status: 'skipped',
+                  reason: '目标在计划后不存在（文件已被移除）',
+                });
+                onProgress(index + 1, items.length);
+                continue;
               }
               await deps.writeFileAtomicBytes(item.targetPath, content);
               results.push({

@@ -133,6 +133,23 @@ pub fn split_parent(path: &str) -> Option<(String, String)> {
     Some((parent, path[index + 1..].to_string()))
 }
 
+/// `path` 的父目录是否位于 `root` 下（要求 `path` 至少比 `root` 深一层，拒绝 `root` 本身）。
+pub fn parent_is_under(path: &str, root: &str) -> bool {
+    let normalized = normalize_str(path);
+    let root = normalize_str(root);
+    match split_parent(&normalized) {
+        Some((parent, _)) => is_under(&normalize_str(&parent), &root),
+        None => false,
+    }
+}
+
+/// 两个路径是否相同或互为父子（任一包含另一）。用于拒绝复制/替换的重叠来源与目标。
+pub fn paths_overlap(a: &str, b: &str) -> bool {
+    let a = normalize_str(a);
+    let b = normalize_str(b);
+    is_under(&a, &b) || is_under(&b, &a)
+}
+
 /// WSL 下的 Agent 目录：`\\wsl$\<发行版>\home\<用户>\.<agent>` 或 `\\wsl$\<发行版>\root\.<agent>`（含子路径）。
 pub fn is_wsl_agent_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
@@ -749,5 +766,45 @@ mod tests {
         assert!(remove_root(&mut roots, "c:\\users\\dev\\.agents\\skills"));
         assert_eq!(roots, vec!["D:\\data\\skills".to_string()]);
         assert!(!remove_root(&mut roots, "C:\\Users\\dev\\.agents\\skills"));
+    }
+
+    #[test]
+    fn parent_is_under_requires_target_below_clone_root() {
+        let manage = "C:\\Users\\dev\\.manage-skills";
+        assert!(parent_is_under(
+            "C:\\Users\\dev\\.manage-skills\\target\\hub\\kept\\alpha",
+            manage
+        ));
+        assert!(parent_is_under("C:\\Users\\dev\\.manage-skills\\other", manage));
+        assert!(parent_is_under(
+            "c:\\users\\dev\\.MANAGE-SKILLS\\target\\a",
+            "C:\\Users\\dev\\.manage-skills"
+        ));
+        // 目标等于允许根时父目录落在根外，必须拒绝
+        assert!(!parent_is_under("C:\\Users\\dev\\.manage-skills", manage));
+        assert!(!parent_is_under("C:\\Users\\dev\\.tmp-1", manage));
+        assert!(!parent_is_under(
+            "C:\\Users\\dev\\.manage-skills-evil\\target\\a",
+            manage
+        ));
+        assert!(!parent_is_under("C:\\Users\\dev", manage));
+        assert!(!parent_is_under("C:\\", manage));
+    }
+
+    #[test]
+    fn paths_overlap_rejects_equal_and_nested_paths() {
+        let from = "C:\\Users\\dev\\.manage-skills\\source\\demo";
+        assert!(paths_overlap(from, from));
+        assert!(paths_overlap("C:\\Users\\dev\\.manage-skills\\source\\demo\\sub", from));
+        assert!(paths_overlap(from, "C:\\Users\\dev\\.manage-skills\\source"));
+        assert!(paths_overlap(
+            "c:\\users\\dev\\.manage-skills\\SOURCE\\DEMO",
+            "C:\\Users\\dev\\.manage-skills\\source\\demo\\deep\\x"
+        ));
+        assert!(!paths_overlap(
+            from,
+            "C:\\Users\\dev\\.manage-skills\\target\\hub\\kept\\demo"
+        ));
+        assert!(!paths_overlap(from, "C:\\Users\\dev\\.manage-skills\\source\\demo-evil"));
     }
 }

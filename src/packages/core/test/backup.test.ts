@@ -63,6 +63,8 @@ describe('pruneBackups', () => {
   it('识别同步备份目录名', () => {
     expect(isSyncBackupName('20260101-000000')).toBe(true);
     expect(isSyncBackupName('2026-12-24_15-39-55')).toBe(true);
+    expect(isSyncBackupName('2026-12-24_15-39-55-2')).toBe(true);
+    expect(isSyncBackupName('2026-12-24_15-39-55-10')).toBe(true);
     expect(isSyncBackupName('2026-12-24T08-33-52-648Z')).toBe(true);
     expect(isSyncBackupName('promote-20260101')).toBe(false);
     expect(isSyncBackupName('prune-20260101')).toBe(false);

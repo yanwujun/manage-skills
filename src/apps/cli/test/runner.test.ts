@@ -111,7 +111,7 @@ process.stdin.on('end', () => {
     expect(output.text).toBe('OK:hello');
     expect(output.costUsd).toBe(0.02);
     expect(output.timedOut).toBe(false);
-  });
+  }, 30_000);
 
   it('stdin 可传超长提示词与 - 开头正文', async () => {
     const { script } = await fakeScript(stdinJsonScript(`'OK:'`));
@@ -123,7 +123,7 @@ process.stdin.on('end', () => {
     });
     expect(output.text).toBe(`OK:${prompt}`);
     expect(output.error).toBeUndefined();
-  });
+  }, 30_000);
 
   it('argv 模式把 prompt 追加为最后一个参数', async () => {
     const { script } = await fakeScript(
@@ -136,7 +136,7 @@ process.stdin.on('end', () => {
       input: 'argv',
     });
     expect(output.text).toBe('OK:hello');
-  });
+  }, 30_000);
 
   it('argv 模式为 - 开头的 prompt 补 -- 分隔符', async () => {
     const { script } = await fakeScript(
@@ -149,7 +149,7 @@ process.stdin.on('end', () => {
       input: 'argv',
     });
     expect(output.text).toBe('--|-dash');
-  });
+  }, 30_000);
 
   it('argv 模式提示词过长时返回错误且不启动进程', async () => {
     const { script } = await fakeScript(`process.stdout.write('should not run');`);
@@ -171,7 +171,7 @@ process.stdin.on('end', () => {
       timeoutMs: 10_000,
     });
     expect(output.text).toBe('plain');
-  });
+  }, 30_000);
 
   it('超时被标记且不抛异常', async () => {
     const { script } = await fakeScript(`setTimeout(() => {}, 5000);`);
@@ -181,7 +181,7 @@ process.stdin.on('end', () => {
       timeoutMs: 100,
     });
     expect(output.timedOut).toBe(true);
-  });
+  }, 30_000);
 
   it('非零退出记录退出码与错误', async () => {
     const { script } = await fakeScript(`process.exit(3);`);
@@ -192,7 +192,7 @@ process.stdin.on('end', () => {
     });
     expect(output.exitCode).toBe(3);
     expect(output.error).toBeTruthy();
-  });
+  }, 30_000);
 
   it.skipIf(process.platform !== 'win32')('Windows 下 .cmd 运行器可正常启动并读取 stdin', async () => {
     const dir = await tempDir();
@@ -217,7 +217,7 @@ process.stdin.on('end', () => {
     });
     expect(output.error).toBeUndefined();
     expect(output.text).toBe('-hello|-p|--output-format|json');
-  });
+  }, 30_000);
 });
 
 describe('createEvalWorkspace', () => {

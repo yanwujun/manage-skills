@@ -51,17 +51,26 @@ export async function runClassify(options: ClassifyOptions): Promise<number> {
     return 1;
   }
 
+  const label = record.frontmatter.name ?? record.path;
+  if (options.dryRun) {
+    console.log(`[dry-run] 将设置分类：${label} -> ${options.category}`);
+    if (options.writeFrontmatter) {
+      const content = await fs.readTextFile(record.path);
+      const plan = planFrontmatterWrite(record.path, content, options.category);
+      console.log(`[dry-run] 将写入 ${plan.path}：`);
+      console.log(plan.nextContent);
+    }
+    return 0;
+  }
+
   await saveCategory(fs, idxPath, loaded.index, record.path, options.category);
-  console.log(`已设置分类：${record.frontmatter.name ?? record.path} -> ${options.category}`);
+  console.log(`已设置分类：${label} -> ${options.category}`);
 
   if (options.writeFrontmatter) {
     const content = await fs.readTextFile(record.path);
     const plan = planFrontmatterWrite(record.path, content, options.category);
-    const result = await applyFrontmatterWrite(fs, plan, { dryRun: options.dryRun });
-    if (options.dryRun) {
-      console.log(`[dry-run] 将写入 ${plan.path}：`);
-      console.log(plan.nextContent);
-    } else if (result.written) {
+    const result = await applyFrontmatterWrite(fs, plan);
+    if (result.written) {
       console.log(`已写回 frontmatter，备份：${result.backupPath}`);
     } else {
       console.log('frontmatter 无需变更');

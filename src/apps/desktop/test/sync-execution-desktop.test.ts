@@ -111,6 +111,35 @@ describe('桌面端同步执行安全门禁', () => {
     }
   });
 
+  it('计划条目缺失 targetHash 时失败关闭，不覆盖也不备份', async () => {
+    const ctx = await setup();
+    try {
+      const queue = buildSyncQueue([ctx.source, ctx.target], { demo: ctx.sourcePath });
+      delete (queue[0] as unknown as Record<string, unknown>)['targetHash'];
+      const outcome = await executeSyncQueue(queue, () => undefined, createNodeDeps(ctx.manageDir));
+      expect(outcome.summary.failed).toBe(1);
+      expect(outcome.results[0]?.reason).toContain('targetHash');
+      expect(await readFile(ctx.targetPath, 'utf8')).toBe(ctx.targetText);
+      await expect(stat(join(outcome.backupDir, 'manifest.json'))).rejects.toThrow();
+    } finally {
+      await rm(ctx.root, { recursive: true, force: true });
+    }
+  });
+
+  it('目标已存在但 targetHash 为 null 时跳过，不覆盖', async () => {
+    const ctx = await setup();
+    try {
+      const queue = buildSyncQueue([ctx.source, ctx.target], { demo: ctx.sourcePath });
+      queue[0]!.targetHash = null;
+      const outcome = await executeSyncQueue(queue, () => undefined, createNodeDeps(ctx.manageDir));
+      expect(outcome.summary).toMatchObject({ updated: 0, skipped: 1, failed: 0 });
+      expect(outcome.results[0]?.reason).toContain('计划后出现');
+      expect(await readFile(ctx.targetPath, 'utf8')).toBe(ctx.targetText);
+    } finally {
+      await rm(ctx.root, { recursive: true, force: true });
+    }
+  });
+
   it('目标已是最新时跳过且不产生备份', async () => {
     const ctx = await setup();
     try {

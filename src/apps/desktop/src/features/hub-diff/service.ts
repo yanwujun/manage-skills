@@ -1,4 +1,3 @@
-import { open } from '@tauri-apps/plugin-dialog';
 import {
   buildHubDiff,
   renderHubDiffJson,
@@ -7,14 +6,11 @@ import {
   type SkillRecord,
 } from '@manage-skills/core';
 import { createDesktopFs } from '../../api/adapter';
-import { appPaths, createDir, grantHubDir, writeTextFileAtomic } from '../../api/fs';
+import { appPaths, createDir, pickHubDir, writeTextFileAtomic } from '../../api/fs';
 
-/** 选择本地 hub 目录并授予本次会话只读权限。 */
+/** 通过 Rust 原生目录选择器授权本地 hub 目录并返回规范化路径（取消返回 null）。 */
 export async function chooseHubDir(): Promise<string | null> {
-  const selected = await open({ directory: true, multiple: false });
-  if (typeof selected !== 'string') return null;
-  await grantHubDir(selected);
-  return selected;
+  return pickHubDir();
 }
 
 export async function runHubDiff(

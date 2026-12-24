@@ -90,6 +90,53 @@ describe('源仓库扫描', () => {
     expect(result.license).toBeNull();
     expect(result.skills).toHaveLength(1);
   });
+
+  it('超过 maxFileBytes 的 SKILL.md 标记 invalid 且不整文件读取，其余技能正常', async () => {
+    const bigPath = `${ROOT}/big/SKILL.md`;
+    const memory = createMemoryFs({
+      [bigPath]: SKILL('big', 'big', 'x'.repeat(300)),
+      [`${ROOT}/ok/SKILL.md`]: SKILL('ok', 'ok'),
+    });
+    const reads: string[] = [];
+    const countingFs = {
+      ...memory.fs,
+      async readFile(path: string) {
+        reads.push(path);
+        return memory.fs.readFile(path);
+      },
+    };
+
+    const result = await scanSourceRepo(countingFs, ROOT, { maxFileBytes: 120 });
+    const big = result.skills.find((skill) => skill.relativeDir === 'big');
+    const ok = result.skills.find((skill) => skill.relativeDir === 'ok');
+    expect(big?.status).toBe('invalid');
+    expect(big?.error).toContain('大小上限');
+    expect(ok?.status).toBe('ok');
+    expect(reads.includes(bigPath)).toBe(false);
+    expect(result.warnings.some((item) => item.includes('超大'))).toBe(true);
+  });
+
+  it('超过 maxFileBytes 的 LICENSE 不读取且记录告警', async () => {
+    const licensePath = `${ROOT}/LICENSE`;
+    const memory = createMemoryFs({
+      [licensePath]: 'x'.repeat(300),
+      [`${ROOT}/ok/SKILL.md`]: SKILL('ok', 'ok'),
+    });
+    const reads: string[] = [];
+    const countingFs = {
+      ...memory.fs,
+      async readFile(path: string) {
+        reads.push(path);
+        return memory.fs.readFile(path);
+      },
+    };
+
+    const result = await scanSourceRepo(countingFs, ROOT, { maxFileBytes: 120 });
+    expect(result.license).toBeNull();
+    expect(reads.includes(licensePath)).toBe(false);
+    expect(result.warnings.some((item) => item.includes('超大 LICENSE'))).toBe(true);
+    expect(result.skills[0]?.status).toBe('ok');
+  });
 });
 
 describe('技能目录 hash', () => {

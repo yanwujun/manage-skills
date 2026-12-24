@@ -38,7 +38,8 @@ export function sourceIdFor(url: string, explicitId?: string): string {
   const explicit = explicitId?.trim();
   if (explicit) {
     const safe = explicit.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
-    if (safe) return safe;
+    // 拒绝 `.`、`..` 与仅由点号组成的目录名，避免显式 id 变成路径穿越段。
+    if (safe && !/^\.+$/.test(safe)) return safe;
   }
   const hash = sha256Hex(utf8Encode(normalizeSourceUrl(url))).slice(0, 8);
   return `${slugOf(url)}-${hash}`;
@@ -87,16 +88,30 @@ function posixRel(parts: string[]): string {
   return parts.filter(Boolean).join('/');
 }
 
+export interface ReadSourceLicenseOptions {
+  /** 单文件大小上限；超过时跳过读取并记录告警。 */
+  maxFileBytes?: number;
+  /** 可选的告警收集数组。 */
+  warnings?: string[];
+}
+
 /** 在仓库根目录查找许可证文件，返回首行文本。 */
 export async function readSourceLicense(
   fs: FileSystemReader,
   root: string,
+  options: ReadSourceLicenseOptions = {},
 ): Promise<string | null> {
+  const maxFileBytes = options.maxFileBytes ?? SOURCE_MAX_FILE_BYTES;
   const candidates = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'COPYING', 'COPYING.md'];
   for (const name of candidates) {
-    const stat = await fs.stat(joinPath(root, name));
-    if (!stat?.isFile) continue;
-    const bytes = await fs.readFile(joinPath(root, name));
+    const path = joinPath(root, name);
+    const stat = await lstatOf(fs, path);
+    if (!stat?.isFile || stat.isSymbolicLink) continue;
+    if (stat.size > maxFileBytes) {
+      options.warnings?.push(`跳过超大 LICENSE：${name}`);
+      continue;
+    }
+    const bytes = await fs.readFile(path);
     if (!isValidUtf8(bytes)) continue;
     const text = utf8Decode(bytes);
     const firstLine = text
@@ -221,8 +236,25 @@ export async function scanSourceRepo(
   for (const item of selected) {
     const relativeDir = posixRel(item.relParts);
     const skillPath = joinPath(item.abs, 'SKILL.md');
-    const stat = await fs.stat(skillPath);
+    const stat = await lstatOf(fs, skillPath);
     if (!stat) continue;
+    if (stat.size > maxFileBytes) {
+      warnings.push(`跳过超大 SKILL.md：${relativeDir}/SKILL.md`);
+      const hash = await hashSkillDirectory(fs, item.abs, { maxFileBytes, maxDepth, warnings });
+      skills.push({
+        relativeDir,
+        skillPath,
+        relativePath: posixRel([...item.relParts, 'SKILL.md']),
+        name: baseName(item.abs),
+        frontmatter: {},
+        status: 'invalid',
+        error: `SKILL.md 超过大小上限（${maxFileBytes} 字节），未读取`,
+        hash,
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+      });
+      continue;
+    }
     const bytes = await fs.readFile(skillPath);
     const parsed: { frontmatter: SkillFrontmatter; status: SkillStatus; error?: string } =
       isValidUtf8(bytes)
@@ -252,7 +284,7 @@ export async function scanSourceRepo(
     totalFound: found.length,
     truncated: Math.max(0, found.length - selected.length),
     warnings,
-    license: await readSourceLicense(fs, root),
+    license: await readSourceLicense(fs, root, { maxFileBytes, warnings }),
   };
 }
 

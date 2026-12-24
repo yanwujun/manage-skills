@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"桌面端默认权限：仅核心能力","local":true,"windows":["main"],"permissions":["core:default","dialog:default","updater:default","process:default"]}}
+{"default":{"identifier":"default","description":"桌面端最小权限：仅更新检查/下载安装与应用重启","local":true,"windows":["main"],"permissions":["updater:allow-check","updater:allow-download-and-install","process:allow-restart"]}}

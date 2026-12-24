@@ -62,6 +62,19 @@ function timestampOf(date: Date): string {
   );
 }
 
+/** 选择尚未占用的备份目录名：同名目录已存在时依次追加 -2、-3…。 */
+async function uniqueBackupDir(
+  fs: FileSystem,
+  backupRoot: string,
+  baseName: string,
+): Promise<string> {
+  for (let suffix = 1; ; suffix += 1) {
+    const name = suffix === 1 ? baseName : `${baseName}-${suffix}`;
+    const candidate = joinPath(backupRoot, name);
+    if (!(await fs.stat(candidate))) return candidate;
+  }
+}
+
 function backupName(path: string, index: number): string {
   const parts = path.split(/[\\/]+/).filter(Boolean);
   const directory = parts[parts.length - 2] ?? 'skill';
@@ -158,6 +171,16 @@ async function executeItem(
   const base = { id: item.id, skillName: item.skillName };
   try {
     if (!fs.lstat) return { ...base, status: 'failed', reason: '文件系统缺少 lstat 能力，拒绝执行' };
+    const hasTargetHash =
+      Object.prototype.hasOwnProperty.call(item, 'targetHash') && item.targetHash !== undefined;
+    if (!hasTargetHash) {
+      return { ...base, status: 'failed', reason: '计划条目缺少 targetHash，请重新生成计划' };
+    }
+    const expectedTargetHash = item.targetHash;
+    if (expectedTargetHash !== null && typeof expectedTargetHash !== 'string') {
+      return { ...base, status: 'failed', reason: '计划条目 targetHash 类型无效' };
+    }
+
     const targetLstat = await fs.lstat(item.targetPath);
     const targetSymlink = Boolean(targetLstat?.isSymbolicLink);
 
@@ -175,13 +198,21 @@ async function executeItem(
 
     const targetExists = Boolean(targetLstat?.isFile);
     if (targetExists) {
+      if (expectedTargetHash === null) {
+        return { ...base, status: 'skipped', reason: '目标在计划后出现，拒绝覆盖' };
+      }
+      if (expectedTargetHash.length === 0) {
+        return { ...base, status: 'skipped', reason: '计划缺少有效的目标哈希，拒绝覆盖' };
+      }
       const targetHash = await hashOfFile(fs, item.targetPath);
       if (targetHash === sourceHash) {
         return { ...base, status: 'skipped', reason: '目标已是最新' };
       }
-      if (item.targetHash && targetHash !== item.targetHash) {
+      if (targetHash !== expectedTargetHash) {
         return { ...base, status: 'skipped', reason: '目标文件在计划后被修改' };
       }
+    } else if (expectedTargetHash !== null) {
+      return { ...base, status: 'skipped', reason: '目标在计划后不存在（文件已被移除）' };
     }
 
     const sourceBytes = await fs.readFile(item.sourcePath);
@@ -242,7 +273,7 @@ export async function executeSyncPlan(
   }
 
   const now = options.now ?? new Date();
-  const backupDir = joinPath(options.backupRoot, options.timestamp ?? timestampOf(now));
+  const backupBaseName = options.timestamp ?? timestampOf(now);
   const lockPath = joinPath(options.backupRoot, '.lock');
   const sourceRoots = [...(options.allowedRoots ?? []), plan.hubRoot]
     .map((path) => normalizePath(path))
@@ -257,6 +288,7 @@ export async function executeSyncPlan(
   if (!acquired) {
     throw new Error('已有同步任务在执行（检测到锁文件）；如确认无任务，请删除 .lock 后重试');
   }
+  const backupDir = await uniqueBackupDir(fs, options.backupRoot, backupBaseName);
 
   const results: SyncItemResult[] = [];
   const entries: BackupEntry[] = [];

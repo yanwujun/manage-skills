@@ -38,9 +38,34 @@ export interface SourceCommandOptions {
   json?: boolean;
 }
 
-function fail(message: string): number {
-  console.error(message);
+function fail(message: string, json?: boolean): number {
+  if (json) {
+    console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+  } else {
+    console.error(message);
+  }
   return 1;
+}
+
+function sourceJson(
+  id: string,
+  source: SourceConfig,
+  state?: SourcePullState,
+): Record<string, unknown> {
+  return {
+    id,
+    sourceId: id,
+    url: source.url,
+    label: source.label ?? null,
+    enabled: source.enabled !== false,
+    confirmed: Boolean(state?.confirmed),
+    status: state?.confirmed ? 'confirmed' : 'pending',
+    revision: state?.headCommit ?? null,
+    headCommit: state?.headCommit ?? null,
+    lastSuccessAt: state?.lastSuccessAt ?? null,
+    error: state?.error ?? null,
+    pending: state?.pending ?? null,
+  };
 }
 
 function maxSkillsOf(source: SourceConfig, option?: string): number {
@@ -87,8 +112,8 @@ async function confirmFirstImport(
 
 async function addSource(options: SourceCommandOptions): Promise<number> {
   const url = options.target?.trim();
-  if (!url) return fail('用法：manage-skills source add <git-url> [--confirm]');
-  if (!isValidGitUrl(url)) return fail(`不是合法的 git 地址：${url}`);
+  if (!url) return fail('用法：manage-skills source add <git-url> [--confirm]', options.json);
+  if (!isValidGitUrl(url)) return fail(`不是合法的 git 地址：${url}`, options.json);
 
   const env = createPlatformEnv();
   const fs = createNodeFs();
@@ -97,7 +122,7 @@ async function addSource(options: SourceCommandOptions): Promise<number> {
   const statePath = sourcesStatePath(env.homedir);
 
   const loaded = await loadConfig(fs, configFile);
-  if (loaded.error) return fail(loaded.error);
+  if (loaded.error) return fail(loaded.error, options.json);
   const sources = getSourcesConfig(loaded.config);
   const sourceId = sourceIdFor(url, options.id);
   const existing = sources.find((item) => sourceIdFor(item.url, item.id) === sourceId);
@@ -116,7 +141,7 @@ async function addSource(options: SourceCommandOptions): Promise<number> {
   try {
     await ensureCache(fs, git, url, cacheDir);
   } catch (error) {
-    return fail(`拉取失败：${error instanceof Error ? error.message : String(error)}`);
+    return fail(`拉取失败：${error instanceof Error ? error.message : String(error)}`, options.json);
   }
 
   const head = await git.head(cacheDir);
@@ -154,6 +179,27 @@ async function addSource(options: SourceCommandOptions): Promise<number> {
     await replaceSourceRecords(fs, indexPath(env.homedir), sourceId, records);
   }
 
+  if (options.json) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          action: 'add',
+          ...sourceJson(sourceId, entry, state),
+          cacheDir,
+          skills: scan.skills.length,
+          skillCount: scan.skills.length,
+          totalFound: scan.totalFound,
+          truncated: scan.truncated,
+          license: scan.license,
+          warnings: scan.warnings,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
   console.log(`源 ${sourceId}`);
   console.log(`  URL：${url}`);
   console.log(`  缓存：${cacheDir}`);
@@ -164,18 +210,27 @@ async function addSource(options: SourceCommandOptions): Promise<number> {
   return 0;
 }
 
-async function listSources(): Promise<number> {
+async function listSources(options: SourceCommandOptions): Promise<number> {
   const env = createPlatformEnv();
   const fs = createNodeFs();
   const loaded = await loadConfig(fs, configPath(env.homedir));
-  if (loaded.error) return fail(loaded.error);
+  if (loaded.error) return fail(loaded.error, options.json);
   const sources = getSourcesConfig(loaded.config);
   if (sources.length === 0) {
-    console.log('尚未配置源仓库。');
+    if (options.json) console.log(JSON.stringify([], null, 2));
+    else console.log('尚未配置源仓库。');
     return 0;
   }
   const state = await loadSourcesState(fs, sourcesStatePath(env.homedir));
-  if (state.error) return fail(state.error);
+  if (state.error) return fail(state.error, options.json);
+  if (options.json) {
+    const items = sources.map((source) => {
+      const id = sourceIdFor(source.url, source.id);
+      return sourceJson(id, source, state.state.sources[id]);
+    });
+    console.log(JSON.stringify(items, null, 2));
+    return 0;
+  }
   for (const source of sources) {
     const id = sourceIdFor(source.url, source.id);
     const item = state.state.sources[id];
@@ -195,15 +250,18 @@ async function pullSources(options: SourceCommandOptions): Promise<number> {
   const configFile = configPath(env.homedir);
   const statePath = sourcesStatePath(env.homedir);
   const loaded = await loadConfig(fs, configFile);
-  if (loaded.error) return fail(loaded.error);
+  if (loaded.error) return fail(loaded.error, options.json);
 
   const all = getSourcesConfig(loaded.config).filter((source) => source.enabled !== false);
   const targets = options.target
     ? all.filter((source) => sourceIdFor(source.url, source.id) === options.target)
     : all;
-  if (targets.length === 0) return fail(`未找到源：${options.target ?? '（列表为空）'}`);
+  if (targets.length === 0) {
+    return fail(`未找到源：${options.target ?? '（列表为空）'}`, options.json);
+  }
 
   let failed = 0;
+  const results: Array<Record<string, unknown>> = [];
   for (const source of targets) {
     const id = sourceIdFor(source.url, source.id);
     const cacheDir = sourceCacheDir(env.homedir, id);
@@ -228,55 +286,129 @@ async function pullSources(options: SourceCommandOptions): Promise<number> {
         );
         await replaceSourceRecords(fs, indexPath(env.homedir), id, records);
       }
-      console.log(
-        `${id}\tOK\t${scan.skills.length} 个技能\t${state.confirmed ? '已更新索引' : '待确认'}`,
-      );
+      if (options.json) {
+        results.push({
+          ok: true,
+          action: 'pull',
+          ...sourceJson(id, source, state),
+          skillCount: scan.skills.length,
+          skills: scan.skills.length,
+          totalFound: scan.totalFound,
+          truncated: scan.truncated,
+          license: scan.license,
+          warnings: scan.warnings,
+          updatedIndex: state.confirmed,
+        });
+      } else {
+        console.log(
+          `${id}\tOK\t${scan.skills.length} 个技能\t${state.confirmed ? '已更新索引' : '待确认'}`,
+        );
+      }
     } catch (error) {
       failed += 1;
       const message = error instanceof Error ? error.message : String(error);
       await updateSourceState(fs, statePath, id, { error: message });
-      console.error(`${id}\t失败\t${message}`);
+      if (options.json) {
+        results.push({
+          ok: false,
+          action: 'pull',
+          ...sourceJson(id, source, { confirmed: false, error: message, skills: {} }),
+          error: message,
+        });
+      } else {
+        console.error(`${id}\t失败\t${message}`);
+      }
     }
+  }
+  if (options.json) {
+    console.log(
+      JSON.stringify(
+        { ok: failed === 0, action: 'pull', results, failed, total: results.length },
+        null,
+        2,
+      ),
+    );
   }
   return failed > 0 ? 1 : 0;
 }
 
 async function reviewSource(options: SourceCommandOptions): Promise<number> {
   const id = options.target;
-  if (!id) return fail('用法：manage-skills source review <source-id> [--confirm]');
+  if (!id) return fail('用法：manage-skills source review <source-id> [--confirm]', options.json);
   const env = createPlatformEnv();
   const fs = createNodeFs();
   const git = createGitRunner();
   const statePath = sourcesStatePath(env.homedir);
   const state = await getSourceState(fs, statePath, id);
-  if (!state?.confirmed) return fail(`源未接入或不存在：${id}`);
+  if (!state?.confirmed) return fail(`源未接入或不存在：${id}`, options.json);
 
   const loaded = await loadConfig(fs, configPath(env.homedir));
-  if (loaded.error) return fail(loaded.error);
+  if (loaded.error) return fail(loaded.error, options.json);
   const source = getSourcesConfig(loaded.config).find(
     (item) => sourceIdFor(item.url, item.id) === id,
   );
-  if (!source) return fail(`配置中找不到源：${id}`);
+  if (!source) return fail(`配置中找不到源：${id}`, options.json);
 
   const cacheDir = sourceCacheDir(env.homedir, id);
   const stat = await fs.stat(cacheDir);
-  if (!stat?.isDirectory) return fail(`源缓存不存在，请先执行 source pull ${id}`);
+  if (!stat?.isDirectory) {
+    return fail(`源缓存不存在，请先执行 source pull ${id}`, options.json);
+  }
   const head = await git.head(cacheDir);
   const scan = await scanSourceRepo(fs, cacheDir, { maxSkills: maxSkillsOf(source) });
   const changes = await buildSourceReview(fs, git, cacheDir, scan.skills, state, head);
 
   if (changes.length === 0) {
-    console.log(`${id}\t无待审变更`);
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            action: 'review',
+            ...sourceJson(id, source, state),
+            changes: [],
+            applied: false,
+            updated: 0,
+            removed: 0,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`${id}\t无待审变更`);
+    }
     return 0;
   }
   const skipped = new Set(options.skip ?? []);
-  for (const change of changes) {
-    console.log(`[${change.change}] ${change.relativeDir}（${change.name}）`);
-    for (const file of change.files) console.log(`  ${file}`);
+  if (!options.json) {
+    for (const change of changes) {
+      console.log(`[${change.change}] ${change.relativeDir}（${change.name}）`);
+      for (const file of change.files) console.log(`  ${file}`);
+    }
   }
 
   if (!options.confirm) {
-    console.log('加 --confirm 确认全部；用 --skip <相对目录> 跳过个别技能。');
+    if (options.json) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            action: 'review',
+            ...sourceJson(id, source, state),
+            changes,
+            applied: false,
+            updated: 0,
+            removed: 0,
+            skipped: [...skipped],
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log('加 --confirm 确认全部；用 --skip <相对目录> 跳过个别技能。');
+    }
     return 0;
   }
 
@@ -299,26 +431,51 @@ async function reviewSource(options: SourceCommandOptions): Promise<number> {
     next,
   );
   await replaceSourceRecords(fs, indexPath(env.homedir), id, records);
-  console.log(`已确认 ${Object.keys(updates).length} 个技能，移除 ${removed.length} 个基准。`);
+  if (options.json) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          action: 'review',
+          ...sourceJson(id, source, next),
+          changes,
+          applied: true,
+          updated: Object.keys(updates).length,
+          removed: removed.length,
+          skipped: [...skipped],
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log(`已确认 ${Object.keys(updates).length} 个技能，移除 ${removed.length} 个基准。`);
+  }
   return 0;
 }
 
 async function removeSource(options: SourceCommandOptions): Promise<number> {
   const id = options.target;
-  if (!id) return fail('用法：manage-skills source remove <source-id>');
+  if (!id) return fail('用法：manage-skills source remove <source-id>', options.json);
   const env = createPlatformEnv();
   const fs = createNodeFs();
   const configFile = configPath(env.homedir);
   const loaded = await loadConfig(fs, configFile);
-  if (loaded.error) return fail(loaded.error);
+  if (loaded.error) return fail(loaded.error, options.json);
   const sources = getSourcesConfig(loaded.config);
   const next = sources.filter((item) => sourceIdFor(item.url, item.id) !== id);
-  if (next.length === sources.length) return fail(`配置中找不到源：${id}`);
+  if (next.length === sources.length) return fail(`配置中找不到源：${id}`, options.json);
 
   await updateSourcesConfig(fs, configFile, next);
   await removeSourceState(fs, sourcesStatePath(env.homedir), id);
   await markSourceRemoved(fs, indexPath(env.homedir), id);
-  console.log(`已移除源 ${id}，索引条目标记为 stale。`);
+  if (options.json) {
+    console.log(
+      JSON.stringify({ ok: true, action: 'remove', id, sourceId: id, removed: true }, null, 2),
+    );
+  } else {
+    console.log(`已移除源 ${id}，索引条目标记为 stale。`);
+  }
   return 0;
 }
 
@@ -327,7 +484,7 @@ export async function runSource(options: SourceCommandOptions): Promise<number> 
     case 'add':
       return addSource(options);
     case 'list':
-      return listSources();
+      return listSources(options);
     case 'pull':
       return pullSources(options);
     case 'review':
@@ -335,6 +492,9 @@ export async function runSource(options: SourceCommandOptions): Promise<number> 
     case 'remove':
       return removeSource(options);
     default:
-      return fail(`未知子命令：${options.action}（支持 add/list/pull/review/remove）`);
+      return fail(
+        `未知子命令：${options.action}（支持 add/list/pull/review/remove）`,
+        options.json,
+      );
   }
 }

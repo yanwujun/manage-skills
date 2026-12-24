@@ -10,6 +10,7 @@ import {
   loadPlan,
   persistHistoryEntries,
   previewSyncPlan,
+  resolveHub,
   restoreBackup,
   savePlan,
   type BackupManifest,
@@ -19,6 +20,7 @@ import {
 } from '@manage-skills/core';
 import { createNodeFs } from '../io/node-fs.js';
 import { createPlatformEnv } from '../io/env.js';
+import { createGitRunner } from '../io/git.js';
 import {
   backupsDir,
   blobsDir,
@@ -84,11 +86,16 @@ export async function runSyncPlan(options: SyncPlanOptions): Promise<number> {
     ? instances.filter((instance) => instance.agent === options.target)
     : [];
 
-  const plan = await buildSyncPlan(fs, options.hub, loaded.index.skills, {
+  const resolved = await resolveHub(fs, options.hub, {
+    cacheDir: hubCacheDir(env.homedir, options.hub),
+    git: createGitRunner(),
+  });
+
+  const plan = await buildSyncPlan(fs, resolved.root, loaded.index.skills, {
     direction,
     selections,
     targets,
-    readOnlyHubs: readOnlyHubsFor(options.hub, env.homedir),
+    readOnlyHubs: readOnlyHubsFor(resolved.root, env.homedir),
   });
 
   const path = planPath(env.homedir, plan.id);

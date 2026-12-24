@@ -173,7 +173,10 @@ export async function runEvalCompare(options: EvalCompareOptions): Promise<numbe
 
   const calls = cases.set.cases.length * runs * 2;
   const rubricCount = cases.set.cases.filter((item) => item.expect.rubric).length;
-  console.log(
+  const progress = options.json
+    ? (...args: unknown[]): void => console.error(...args)
+    : (...args: unknown[]): void => console.log(...args);
+  progress(
     `预计调用 ${calls} 次（用例 ${cases.set.cases.length} × 次数 ${runs} × 2 版本）` +
       (rubricCount > 0 ? `，另加 ${rubricCount * runs * 2} 次裁判调用` : ''),
   );
@@ -184,7 +187,7 @@ export async function runEvalCompare(options: EvalCompareOptions): Promise<numbe
     }
     const ok = await confirm('确认执行评测？(y/N) ');
     if (!ok) {
-      console.log('已取消');
+      progress('已取消');
       return 0;
     }
   }
@@ -238,7 +241,7 @@ export async function runEvalCompare(options: EvalCompareOptions): Promise<numbe
   });
 
   const resultPath = await saveEvalResult(fs, evalResultsDir(env.homedir), result);
-  if (options.keep) console.log(`临时工作区：${workspace.root}`);
+  if (options.keep) progress(`临时工作区：${workspace.root}`);
 
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));

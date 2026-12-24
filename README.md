@@ -18,7 +18,7 @@ you *already own* (not another installer):
 - 🧪 **Eval** — replay fixed cases against two versions, judge by rules or rubric, and report whether an optimization improved or regressed pass rate and cost
 - 🌐 **Translations** — add Chinese names and descriptions for English skills; the desktop app shows Chinese first and always keeps the original
 - 📊 **Diff** — hub-and-spoke comparison against a canonical library (local dir or git repo), markdown + JSON reports for CI
-- 🖥️ **Desktop app** — overview, audit summary, version history, backup management and hub diff reports; light/dark/system themes
+- 🖥️ **Desktop app** — overview, resource catalog, cross-root compare, similarity review, topic insights, audit summary, version history, sync workspace, backups, hub diff reports and Chinese translation import/export; light/dark/system themes
 
 ## Version history
 
@@ -110,7 +110,7 @@ npx manage-skills audit --embedding off # lexical only for this run
 
 - Uses the local `bge-small-zh-v1.5` model by default (int8, 512-dim, ~23MB); after cloning run `npm run model:fetch && npm run model:prepare`. Model files land under `~/.manage-skills/models`, repo `models/`, or CLI `dist/models/` and are not committed.
 - If the local model is unavailable, similarity falls back to lexical without failing the audit.
-- Optional OpenAI-compatible remote endpoint (`embedding.provider = "remote"`, off by default): only skill name and description are sent unless body sending is explicitly enabled; the desktop app stores the API key in Windows Credential Manager, the CLI reads `MANAGE_SKILLS_EMBEDDING_API_KEY`.
+- Optional OpenAI-compatible remote endpoint (`embedding.provider = "remote"`, off by default): only skill name and description are sent unless body sending is explicitly enabled; the desktop app stores the API key in Windows Credential Manager, the CLI reads `MANAGE_SKILLS_EMBEDDING_API_KEY`. The desktop renderer CSP only permits loopback connections, so external remote endpoints are currently CLI-only; configure a local loopback endpoint for the desktop app.
 - Vector candidates are unioned with lexical candidates; groups show both scores, vector-only pairs appear in a separate "semantic" section, and default ordering stays lexical. Default cosine threshold is 0.92.
 - Vector indexes live in `~/.manage-skills/vectors/<provider>-<model>-<dim>.jsonl`, isolated per model and dimension; switching models requires a rebuild.
 
@@ -138,11 +138,11 @@ redacted by default — skill bodies are never printed unless you pass `--full`.
 
 ✅ **Core engine, CLI and desktop app are all usable.**
 
-- Engine (`src/packages/core`): scan, classify, audit, hub diff — 478 tests (63 files), 94% core line coverage
+- Engine (`src/packages/core`): scan, classify, audit, hub diff — 477 tests (48 files), 94% core line coverage; 691 tests (88 files) across the full repository
 - CLI: 0.1.0 is published on npm (`latest`); `npx manage-skills` works directly, and a global install also provides the `msk` short command. The packed tarball passes a clean-directory install-and-run smoke test
-- Desktop app (Tauri + React): Windows v0.2.0 released; light/dark/system themes, overview dashboard, audit summary, version history, backup management and hub diff reports; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
+- Desktop app (Tauri + React): Windows v0.2.2 released; light/dark/system themes, overview dashboard, resource catalog, cross-root compare, similarity review, topic insights, audit summary, version history, sync workspace, backup management, hub diff reports and Chinese translation import/export; see GitHub Releases and [docs/desktop.md](./docs/desktop.md)
 
-Pre-release gate: `npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`; CI runs the same checks on push and pull request.
+Pre-release gate: `npm run typecheck && npm run test:coverage && npm run lint && npm run test:rust && npm run smoke:pack`; CI runs the same checks on push and pull request, plus `cargo check`/`cargo test` on the desktop Rust crate.
 
 ## License
 

@@ -52,7 +52,11 @@ function mapFileStat(stat: DesktopFileStat | null) {
   };
 }
 
-/** 基于 Tauri 命令的 FileSystem 实现，供 core 引擎调用。 */
+/**
+ * 基于 Tauri 命令的 FileSystem 实现，供 core 引擎调用。
+ * readFile/readTextFile 统一走 fs.ts 的有界读取：读取前按 stat.size 校验 2 MiB 上限，
+ * 超限直接抛错，由扫描器按单文件 read-failed 跳过，其余技能继续。
+ */
 export function createDesktopFs(): FileSystem {
   return {
     readFile: (path) => readFileBytes(path),

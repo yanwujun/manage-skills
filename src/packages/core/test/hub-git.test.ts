@@ -94,6 +94,38 @@ describe('远程 hub 访问', () => {
     expect(isRemoteHub(pathToFileURL(bareRepo).href)).toBe(true);
   });
 
+  it('真实文件系统不跟随符号链接技能目录', async (ctx) => {
+    const dir = await mkdtemp(join(workDir, 'symlink-'));
+    try {
+      const hub = join(dir, 'hub');
+      const outside = join(dir, 'outside');
+      await fsp.mkdir(join(hub, 'real'), { recursive: true });
+      await fsp.mkdir(outside, { recursive: true });
+      await fsp.writeFile(
+        join(hub, 'real', 'SKILL.md'),
+        '---\nname: real\ndescription: 真实技能\n---\n\n正文\n',
+        'utf8',
+      );
+      await fsp.writeFile(
+        join(outside, 'SKILL.md'),
+        '---\nname: outside\ndescription: 外部技能\n---\n\n正文\n',
+        'utf8',
+      );
+      try {
+        await fsp.symlink(outside, join(hub, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+      } catch {
+        ctx.skip();
+        return;
+      }
+
+      const result = await scanHub(createNodeFs(), hub);
+      expect(result.skills.map((skill) => skill.name)).toEqual(['real']);
+      expect(result.invalid).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
+  });
+
   it('非法 hub 地址按本地目录报错且不调用 git', async () => {
     let calls = 0;
     const spyGit: GitRunner = {

@@ -12,13 +12,24 @@ use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use path_policy::{
-    is_under_manage_subdir, join, merge_roots, normalize_str, remove_root as remove_root_from,
-    resolve_path, split_parent, Policy, MANAGE_DIR,
+    is_under_manage_subdir, join, merge_roots, normalize_str, parent_is_under,
+    paths_overlap, remove_root as remove_root_from, resolve_path, split_parent, Policy,
+    MANAGE_DIR,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// 解码 Windows 凭据 blob；空指针或 0 长度视为无凭据，避免用空指针构造切片。
+#[cfg(any(windows, test))]
+fn decode_credential_blob(blob: *const u8, size: u32) -> Option<String> {
+    if blob.is_null() || size == 0 {
+        return None;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(blob, size as usize) };
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
 
 /// Windows 凭据管理器（Advapi32 CredWrite/CredRead/CredDelete），避免新增 crate 依赖。
 #[cfg(windows)]
@@ -108,16 +119,16 @@ mod cred {
             }
             return Err(format!("读取 Windows 凭据失败：{error}"));
         }
+        if pointer.is_null() {
+            return Ok(None);
+        }
         let credential = unsafe { &*pointer };
-        let bytes = unsafe {
-            std::slice::from_raw_parts(
-                credential.credential_blob,
-                credential.credential_blob_size as usize,
-            )
-        };
-        let secret = String::from_utf8_lossy(bytes).into_owned();
+        let secret = super::decode_credential_blob(
+            credential.credential_blob,
+            credential.credential_blob_size,
+        );
         unsafe { CredFree(pointer as *mut c_void) };
-        Ok(Some(secret))
+        Ok(secret)
     }
 
     pub fn clear(target: &str) -> Result<(), String> {
@@ -703,15 +714,34 @@ fn realpath(path: String, state: State<AppState>) -> Result<Option<String>, Stri
     Ok(canonical_string(&path).map(|real| normalize_str(&real)))
 }
 
+/// 桌面端读取文件统一上限：2 MiB（与文本预览、主题洞察一致）。
+const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// 读取前校验大小；超限返回明确错误，不把超大文件整体读入内存。
+fn check_read_size(path: &str, size: u64) -> Result<(), String> {
+    if size > MAX_FILE_BYTES {
+        Err(format!("文件超过 2 MB 大小上限，已拒绝读取：{path}"))
+    } else {
+        Ok(())
+    }
+}
+
+fn ensure_within_read_limit(path: &str) -> Result<(), String> {
+    let meta = fs::metadata(path).map_err(|error| error.to_string())?;
+    check_read_size(path, meta.len())
+}
+
 #[tauri::command]
 fn read_file_bytes(path: String, state: State<AppState>) -> Result<Vec<u8>, String> {
     authorize_read(&state, &path)?;
+    ensure_within_read_limit(&path)?;
     fs::read(&path).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 fn read_text_file(path: String, state: State<AppState>) -> Result<String, String> {
     authorize_read(&state, &path)?;
+    ensure_within_read_limit(&path)?;
     let bytes = fs::read(&path).map_err(|error| error.to_string())?;
     String::from_utf8(bytes).map_err(|_| format!("文件不是有效 UTF-8 编码：{path}"))
 }
@@ -734,8 +764,6 @@ fn decode_preview(bytes: Vec<u8>, truncated: bool, path: &str) -> Result<String,
 }
 
 /// 详情页预览上限；超过时只读取前缀并在前端显示截断提示。
-const TEXT_PREVIEW_MAX_BYTES: u64 = 2 * 1024 * 1024;
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TextPreview {
@@ -752,10 +780,10 @@ fn read_text_file_preview(path: String, state: State<AppState>) -> Result<TextPr
         .metadata()
         .map_err(|error| error.to_string())?
         .len();
-    let truncated = size > TEXT_PREVIEW_MAX_BYTES;
+    let truncated = size > MAX_FILE_BYTES;
     let mut buffer = Vec::new();
     if truncated {
-        file.take(TEXT_PREVIEW_MAX_BYTES)
+        file.take(MAX_FILE_BYTES)
             .read_to_end(&mut buffer)
             .map_err(|error| error.to_string())?;
     } else {
@@ -947,9 +975,9 @@ fn remove_dir(path: String, state: State<AppState>) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
-fn grant_hub_dir(path: String, state: State<AppState>) -> Result<(), String> {
-    let normalized = normalize_str(&path);
+/// 记录用户通过原生选择器选中的 hub 目录（归一化路径 + canonical 别名）。
+fn grant_hub_dir_internal(path: &str, state: &AppState) -> Result<String, String> {
+    let normalized = normalize_str(path);
     if !Path::new(&normalized).is_dir() {
         return Err(format!("目录不存在：{path}"));
     }
@@ -957,12 +985,31 @@ fn grant_hub_dir(path: String, state: State<AppState>) -> Result<(), String> {
         .map(|item| normalize_str(&item))
         .unwrap_or_else(|| normalized.clone());
     let mut grants = state.hub_grants.lock().unwrap();
-    for item in [normalized, real] {
+    for item in [normalized.clone(), real] {
         if !grants.iter().any(|grant| grant.eq_ignore_ascii_case(&item)) {
             grants.push(item);
         }
     }
-    Ok(())
+    Ok(normalized)
+}
+
+/// 通过系统原生目录对话框授权本地 hub 目录；取消返回 null。
+#[tauri::command]
+async fn pick_hub_dir(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().blocking_pick_folder();
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path = file_path
+        .into_path()
+        .map_err(|error| format!("无法解析所选目录：{error}"))?
+        .to_string_lossy()
+        .into_owned();
+    grant_hub_dir_internal(&path, &state).map(Some)
 }
 
 #[tauri::command]
@@ -1011,9 +1058,9 @@ fn translation_granted(state: &AppState, path: &str) -> bool {
     grants.iter().any(|item| item.eq_ignore_ascii_case(&resolved))
 }
 
-#[tauri::command]
-fn grant_translation_file(path: String, state: State<AppState>) -> Result<(), String> {
-    let normalized = normalize_str(&path);
+/// 校验并记录用户通过原生选择器选中的译文 JSON 文件（归一化路径 + 真实父目录别名）。
+fn grant_translation_file_internal(path: &str, state: &AppState) -> Result<String, String> {
+    let normalized = normalize_str(path);
     if !normalized.to_ascii_lowercase().ends_with(".json") {
         return Err(format!("译文文件必须是 .json：{path}"));
     }
@@ -1033,12 +1080,45 @@ fn grant_translation_file(path: String, state: State<AppState>) -> Result<(), St
         .ok_or_else(|| format!("路径无效：{path}"))?;
     let alias = join(&parent_real, &name);
     let mut grants = state.translation_grants.lock().unwrap();
-    for item in [normalized, alias] {
+    for item in [normalized.clone(), alias] {
         if !grants.iter().any(|grant| grant.eq_ignore_ascii_case(&item)) {
             grants.push(item);
         }
     }
-    Ok(())
+    Ok(normalized)
+}
+
+/// 通过系统原生对话框授权译文 JSON 文件：import 选择打开文件，export 选择保存路径；取消返回 null。
+#[tauri::command]
+async fn pick_translation_file(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = match mode.as_str() {
+        "import" => app
+            .dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .blocking_pick_file(),
+        "export" => app
+            .dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .set_file_name("translations-pending.json")
+            .blocking_save_file(),
+        other => return Err(format!("不支持的译文选择模式：{other}")),
+    };
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path = file_path
+        .into_path()
+        .map_err(|error| format!("无法解析所选文件：{error}"))?
+        .to_string_lossy()
+        .into_owned();
+    grant_translation_file_internal(&path, &state).map(Some)
 }
 
 #[tauri::command]
@@ -1079,7 +1159,7 @@ struct GitStatus {
     dirty: usize,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 struct CopyDirResult {
     files: usize,
@@ -1093,15 +1173,36 @@ fn authorize_source_cache(state: &AppState, path: &str) -> Result<(), String> {
     authorize_internal_create_dir(state, path)
 }
 
+/// 允许目标 clone 的根：`~/.manage-skills` 及其真实位置（主目录/目录本身可能是链接）。
+fn target_clone_roots(state: &AppState) -> Vec<String> {
+    let manage = normalize_str(&state.home.join(MANAGE_DIR).to_string_lossy());
+    let real = resolve_path(&manage, &canonical_string);
+    if real.eq_ignore_ascii_case(&manage) {
+        vec![manage]
+    } else {
+        vec![manage, real]
+    }
+}
+
 fn authorize_target_clone(state: &AppState, path: &str) -> Result<(), String> {
     let home = state.home.to_string_lossy();
-    if !is_under_manage_subdir(path, &home, "target") {
-        // 允许用户把目标 clone 放在 ~/.manage-skills 下其它位置，但仍拒绝写出 manage 目录
-        if !is_under_manage_subdir(path, &home, "") {
-            return Err(format!("目标仓库路径必须在 ~/.manage-skills 下：{path}"));
-        }
+    let normalized = normalize_str(path);
+    if !is_under_manage_subdir(&normalized, &home, "target")
+        && !is_under_manage_subdir(&normalized, &home, "")
+    {
+        return Err(format!("目标仓库路径必须在 ~/.manage-skills 下：{path}"));
     }
-    authorize_internal_create_dir(state, path)
+    authorize_internal_create_dir(state, &normalized)?;
+    let resolved = resolve_path(&normalized, &canonical_string);
+    let roots = target_clone_roots(state);
+    let normalized_parent_ok = roots.iter().any(|root| parent_is_under(&normalized, root));
+    let resolved_parent_ok = roots.iter().any(|root| parent_is_under(&resolved, root));
+    if !normalized_parent_ok || !resolved_parent_ok {
+        return Err(format!(
+            "目标目录的父目录必须在 ~/.manage-skills 内（不能直接替换 ~/.manage-skills 本身）：{path}"
+        ));
+    }
+    Ok(())
 }
 
 fn run_git(args: &[String]) -> Result<std::process::Output, String> {
@@ -1246,16 +1347,54 @@ fn copy_dir_recursive(from: &Path, to: &Path) -> Result<usize, String> {
     Ok(files)
 }
 
-#[tauri::command]
-fn copy_dir(
-    from: String,
-    to: String,
+/// 暂存目录守卫：复制失败或发生 panic 时自动清理，成功替换后调用 `disarm` 保留目标。
+struct TempDirGuard {
+    path: PathBuf,
+    keep: bool,
+}
+
+impl TempDirGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, keep: false }
+    }
+
+    fn disarm(&mut self) {
+        self.keep = true;
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if !self.keep {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+fn copy_dir_checked(
+    state: &AppState,
+    from: &str,
+    to: &str,
     replace: bool,
-    state: State<AppState>,
 ) -> Result<CopyDirResult, String> {
-    authorize_read(&state, &from)?;
-    authorize_target_clone(&state, &to)?;
-    let to_path = Path::new(&to);
+    let from_normalized = normalize_str(from);
+    let to_normalized = normalize_str(to);
+    // 所有授权与包含关系校验必须发生在任何 create_dir_all/暂存目录创建之前。
+    authorize_read(state, &from_normalized)?;
+    authorize_target_clone(state, &to_normalized)?;
+    let from_real = resolve_path(&from_normalized, &canonical_string);
+    let to_real = resolve_path(&to_normalized, &canonical_string);
+    if paths_overlap(&from_normalized, &to_normalized) || paths_overlap(&from_real, &to_real) {
+        return Err(format!("来源与目标目录不能相同或互相包含：{from} -> {to}"));
+    }
+    let from_meta =
+        fs::metadata(&from_normalized).map_err(|error| format!("无法读取来源目录：{error}"))?;
+    if !from_meta.is_dir() {
+        return Err(format!("来源不是目录：{from}"));
+    }
+
+    let from_path = Path::new(&from_normalized);
+    let to_path = Path::new(&to_normalized);
     let parent = to_path
         .parent()
         .ok_or_else(|| format!("目标目录没有父目录：{to}"))?;
@@ -1264,7 +1403,8 @@ fn copy_dir(
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = parent.join(format!(".tmp-{}-{seq}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
-    let files = copy_dir_recursive(Path::new(&from), &tmp)?;
+    let mut tmp_guard = TempDirGuard::new(tmp.clone());
+    let files = copy_dir_recursive(from_path, &tmp)?;
 
     let mut backup: Option<PathBuf> = None;
     if replace && to_path.exists() {
@@ -1291,17 +1431,36 @@ fn copy_dir(
         if let Some(target) = &backup {
             let _ = fs::rename(target, to_path);
         }
-        let _ = fs::remove_dir_all(&tmp);
         return Err(error.to_string());
     }
+    tmp_guard.disarm();
     Ok(CopyDirResult { files })
+}
+
+#[tauri::command]
+fn copy_dir(
+    from: String,
+    to: String,
+    replace: bool,
+    state: State<AppState>,
+) -> Result<CopyDirResult, String> {
+    copy_dir_checked(&state, &from, &to, replace)
 }
 
 const EMBEDDING_KEY_TARGET: &str = "manage-skills:embedding-api-key";
 const EMBEDDING_KEY_USER: &str = "embedding-api-key";
 
+/// 拒绝空串与仅空白 key；非空 key 原样保存，不自动 trim。
+fn validate_embedding_key(key: &str) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Err("API Key 不能为空或仅包含空白字符".to_string());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn embedding_key_set(key: String) -> Result<(), String> {
+    validate_embedding_key(&key)?;
     cred::set(EMBEDDING_KEY_TARGET, EMBEDDING_KEY_USER, &key)
 }
 
@@ -1355,8 +1514,8 @@ fn main() {
             copy_file,
             remove_file,
             remove_dir,
-            grant_hub_dir,
-            grant_translation_file,
+            pick_hub_dir,
+            pick_translation_file,
             read_translation_file,
             write_translation_file,
             git_source_clone,
@@ -1371,4 +1530,292 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_embedding_key_rejects_empty_and_whitespace() {
+        assert!(validate_embedding_key("").is_err());
+        assert!(validate_embedding_key("  \t\n ").is_err());
+        assert!(validate_embedding_key("sk-abc").is_ok());
+        // 非空 key 原样通过校验，不自动 trim
+        assert!(validate_embedding_key(" sk-abc ").is_ok());
+        // 命令层同样在调用系统凭据前拒绝，不会修改系统凭据
+        assert!(embedding_key_set(String::new()).is_err());
+        assert!(embedding_key_set("   ".to_string()).is_err());
+    }
+
+    #[test]
+    fn decode_credential_blob_handles_null_and_empty() {
+        assert_eq!(decode_credential_blob(std::ptr::null(), 0), None);
+        let bytes = b"secret-key";
+        assert_eq!(decode_credential_blob(bytes.as_ptr(), 0), None);
+        assert_eq!(
+            decode_credential_blob(bytes.as_ptr(), bytes.len() as u32),
+            Some("secret-key".to_string())
+        );
+    }
+
+    #[test]
+    fn check_read_size_allows_limit_and_rejects_above() {
+        assert!(check_read_size("a.md", MAX_FILE_BYTES).is_ok());
+        let error = check_read_size("a.md", MAX_FILE_BYTES + 1).unwrap_err();
+        assert!(error.contains("2 MB"));
+        assert!(error.contains("a.md"));
+    }
+
+    #[cfg(windows)]
+    struct TempHome(PathBuf);
+
+    #[cfg(windows)]
+    impl TempHome {
+        fn new(tag: &str) -> Self {
+            let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let path =
+                std::env::temp_dir().join(format!("msk-copy-{tag}-{}-{seq}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn state(&self) -> AppState {
+            AppState {
+                home: self.0.clone(),
+                user_roots: Mutex::new(Vec::new()),
+                scan_roots: Mutex::new(Vec::new()),
+                settings_path: self.0.join(MANAGE_DIR).join("desktop-settings.json"),
+                translation_grants: Mutex::new(Vec::new()),
+                hub_grants: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for TempHome {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(windows)]
+    fn write_skill(dir: &Path, text: &str) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("SKILL.md"), text).unwrap();
+    }
+
+    #[cfg(windows)]
+    fn assert_no_tmp_entries(dir: &Path) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            assert!(!name.starts_with(".tmp-"), "残留暂存目录：{name}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copy_dir_rejects_equal_and_overlapping_paths() {
+        let temp = TempHome::new("overlap");
+        let state = temp.state();
+        let source = temp.0.join(MANAGE_DIR).join("source").join("demo");
+        write_skill(&source, "body");
+        let from = source.to_string_lossy().into_owned();
+        let nested = source.join("nested");
+        let error = copy_dir_checked(&state, &from, &nested.to_string_lossy(), false).unwrap_err();
+        assert!(error.contains("互相包含"));
+        assert!(!nested.exists());
+        assert_no_tmp_entries(&source);
+
+        let parent = source.parent().unwrap();
+        let error = copy_dir_checked(&state, &from, &parent.to_string_lossy(), false).unwrap_err();
+        assert!(error.contains("互相包含"));
+        assert_no_tmp_entries(parent);
+
+        let error = copy_dir_checked(&state, &from, &from, false).unwrap_err();
+        assert!(error.contains("互相包含"));
+        assert_no_tmp_entries(parent);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copy_dir_rejects_manage_root_without_home_tmp() {
+        let temp = TempHome::new("root");
+        let state = temp.state();
+        let source = temp.0.join(".claude").join("skills").join("demo");
+        write_skill(&source, "body");
+        let manage = temp.0.join(MANAGE_DIR);
+        let error = copy_dir_checked(
+            &state,
+            &source.to_string_lossy(),
+            &manage.to_string_lossy(),
+            false,
+        )
+        .unwrap_err();
+        assert!(error.contains("父目录"));
+        assert!(!manage.exists());
+        assert_no_tmp_entries(&temp.0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copy_dir_rejects_outside_target_and_missing_source() {
+        let temp = TempHome::new("outside");
+        let state = temp.state();
+        let source = temp.0.join(".claude").join("skills").join("demo");
+        write_skill(&source, "body");
+        let outside = temp.0.join("outside-target");
+        let error = copy_dir_checked(
+            &state,
+            &source.to_string_lossy(),
+            &outside.to_string_lossy(),
+            false,
+        )
+        .unwrap_err();
+        assert!(error.contains("目标仓库路径"));
+        assert!(!outside.exists());
+        assert_no_tmp_entries(&temp.0);
+
+        let missing = temp.0.join(".claude").join("skills").join("missing");
+        let target = temp
+            .0
+            .join(MANAGE_DIR)
+            .join("target")
+            .join("hub")
+            .join("kept")
+            .join("demo");
+        let error = copy_dir_checked(
+            &state,
+            &missing.to_string_lossy(),
+            &target.to_string_lossy(),
+            false,
+        )
+        .unwrap_err();
+        assert!(error.contains("无法读取来源目录"));
+        assert!(!target.exists());
+        assert!(!target.parent().unwrap().exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copy_dir_copies_and_replaces_with_backup() {
+        let temp = TempHome::new("ok");
+        let state = temp.state();
+        let source = temp.0.join(".claude").join("skills").join("demo");
+        write_skill(&source, "v1");
+        let target = temp
+            .0
+            .join(MANAGE_DIR)
+            .join("target")
+            .join("hub")
+            .join("kept")
+            .join("demo");
+        let from = source.to_string_lossy().into_owned();
+        let to = target.to_string_lossy().into_owned();
+
+        let result = copy_dir_checked(&state, &from, &to, false).unwrap();
+        assert_eq!(result.files, 1);
+        assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "v1");
+        assert_no_tmp_entries(target.parent().unwrap());
+
+        write_skill(&source, "v2");
+        let result = copy_dir_checked(&state, &from, &to, true).unwrap();
+        assert_eq!(result.files, 1);
+        assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "v2");
+        assert_no_tmp_entries(target.parent().unwrap());
+
+        let backups = temp.0.join(MANAGE_DIR).join("backups");
+        let dirs: Vec<PathBuf> = fs::read_dir(&backups)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(dirs.len(), 1);
+        let backup_name = dirs[0].file_name().unwrap().to_string_lossy().into_owned();
+        assert!(backup_name.starts_with("promote-"));
+        assert_eq!(
+            fs::read_to_string(dirs[0].join("demo").join("SKILL.md")).unwrap(),
+            "v1"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copy_dir_failure_cleans_staging_dir_and_keeps_existing_target() {
+        let temp = TempHome::new("cleanup");
+        let state = temp.state();
+        let source = temp.0.join(".claude").join("skills").join("demo");
+        write_skill(&source, "new");
+        let target = temp
+            .0
+            .join(MANAGE_DIR)
+            .join("target")
+            .join("hub")
+            .join("kept")
+            .join("demo");
+        write_skill(&target, "old");
+        // replace=false 且目标已存在：暂存复制完成后重命名失败，应清理暂存且保留旧目标
+        let error = copy_dir_checked(
+            &state,
+            &source.to_string_lossy(),
+            &target.to_string_lossy(),
+            false,
+        )
+        .unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(fs::read_to_string(target.join("SKILL.md")).unwrap(), "old");
+        assert_no_tmp_entries(target.parent().unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn grant_hub_dir_records_normalized_and_canonical_aliases() {
+        let temp = TempHome::new("hub-grant");
+        let state = temp.state();
+        let hub = temp.0.join("hub");
+        fs::create_dir_all(&hub).unwrap();
+        let raw = format!("{}/", hub.to_string_lossy()).replace('\\', "/");
+        let granted = grant_hub_dir_internal(&raw, &state).unwrap();
+        let expected = normalize_str(&hub.to_string_lossy());
+        assert_eq!(granted, expected);
+        assert!(hub_granted(&state, &expected));
+        let real = normalize_str(&fs::canonicalize(&hub).unwrap().to_string_lossy());
+        assert!(state
+            .hub_grants
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(&real)));
+        let not_dir = temp.0.join("note.txt");
+        fs::write(&not_dir, "x").unwrap();
+        assert!(grant_hub_dir_internal(&not_dir.to_string_lossy(), &state).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn grant_translation_file_validates_extension_and_records_alias() {
+        let temp = TempHome::new("translation-grant");
+        let state = temp.state();
+        let dir = temp.0.join("translations");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("pending.json");
+        let granted = grant_translation_file_internal(&file.to_string_lossy(), &state).unwrap();
+        assert_eq!(granted, normalize_str(&file.to_string_lossy()));
+        assert!(translation_granted(&state, &granted));
+        let alias = join(
+            &normalize_str(&fs::canonicalize(&dir).unwrap().to_string_lossy()),
+            "pending.json",
+        );
+        assert!(state
+            .translation_grants
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(&alias)));
+
+        let txt = dir.join("pending.txt");
+        assert!(grant_translation_file_internal(&txt.to_string_lossy(), &state).is_err());
+        let missing = dir.join("nested").join("pending.json");
+        assert!(grant_translation_file_internal(&missing.to_string_lossy(), &state).is_err());
+    }
 }

@@ -24,6 +24,7 @@
           "sourcePath",
           "targetPath",
           "sourceHash",
+          "targetHash",
           "linkMode",
           "agent",
           "status"
@@ -37,7 +38,7 @@
           "sourcePath": { "type": "string" },
           "targetPath": { "type": "string" },
           "sourceHash": { "type": "string" },
-          "targetHash": { "type": "string" },
+          "targetHash": { "type": ["string", "null"], "pattern": "^[0-9a-fA-F]{64}$" },
           "linkMode": { "enum": ["copy", "symlink"] },
           "agent": { "enum": ["claude-code", "cursor", "codex", "hermes", "custom"] },
           "status": { "enum": ["pending", "conflict", "skipped"] },

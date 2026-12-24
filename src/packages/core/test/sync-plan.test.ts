@@ -76,6 +76,38 @@ describe('计划结构校验', () => {
     });
     expect(errors.some((error) => error.includes('未知字段：extra'))).toBe(true);
   });
+
+  it('targetHash 缺失或类型/动作不匹配时被拒绝', async () => {
+    const plan = await buildSyncPlan(hubFs().fs, '/hub', [], { targets: [cursorTarget] });
+    const missing = structuredClone(plan) as unknown as { items: Array<Record<string, unknown>> };
+    delete missing.items[0]!['targetHash'];
+    expect(validateSyncPlan(missing).some((error) => error.includes('缺少字段：targetHash'))).toBe(
+      true,
+    );
+
+    const wrongType = structuredClone(plan) as unknown as { items: Array<Record<string, unknown>> };
+    wrongType.items[0]!['targetHash'] = 123;
+    expect(validateSyncPlan(wrongType).some((error) => error.includes('targetHash'))).toBe(true);
+
+    const createWithHash = structuredClone(plan) as unknown as {
+      items: Array<Record<string, unknown>>;
+    };
+    createWithHash.items[0]!['targetHash'] = 'deadbeef';
+    expect(
+      validateSyncPlan(createWithHash).some((error) => error.includes('必须为 null')),
+    ).toBe(true);
+
+    const update = await buildSyncPlan(hubFs().fs, '/hub', [
+      spoke('alpha', { hash: hashOf('alpha', '不同正文') }),
+    ]);
+    const updatePlan = structuredClone(update) as unknown as { items: Array<Record<string, unknown>> };
+    updatePlan.items[0]!['targetHash'] = null;
+    expect(validateSyncPlan(updatePlan).some((error) => error.includes('十六进制哈希'))).toBe(true);
+    updatePlan.items[0]!['targetHash'] = 'not-a-hash';
+    expect(validateSyncPlan(updatePlan).some((error) => error.includes('十六进制哈希'))).toBe(true);
+    updatePlan.items[0]!['targetHash'] = 'deadbeef';
+    expect(validateSyncPlan(updatePlan).some((error) => error.includes('十六进制哈希'))).toBe(true);
+  });
 });
 
 describe('计划生成', () => {
@@ -88,6 +120,16 @@ describe('计划生成', () => {
     const alpha = plan.items.find((item) => item.skillName === 'alpha');
     expect(alpha?.targetPath).toBe('/home/dev/.cursor/skills/alpha/SKILL.md');
     expect(alpha?.direction).toBe('push');
+    expect(alpha?.targetHash).toBeNull();
+  });
+
+  it('目标已存在的更新类条目写出目标 hash', async () => {
+    const existingHash = hashOf('alpha', '不同正文');
+    const plan = await buildSyncPlan(hubFs().fs, '/hub', [
+      spoke('alpha', { hash: existingHash }),
+    ]);
+    expect(plan.items[0]?.targetHash).toBe(existingHash);
+    expect(validateSyncPlan(plan)).toEqual([]);
   });
 
   it('同名同内容不产生条目', async () => {

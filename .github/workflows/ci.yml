@@ -15,15 +15,21 @@ concurrency:
 jobs:
   quality:
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 20
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: src/apps/desktop/src-tauri
 
       - name: Install dependencies
         run: npm ci
@@ -40,6 +46,11 @@ jobs:
       - name: Rust path policy tests
         run: npm run test:rust
 
+      - name: Desktop Rust main crate check and tests
+        run: |
+          cargo check --locked --manifest-path src/apps/desktop/src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src/apps/desktop/src-tauri/Cargo.toml
+
       - name: Desktop version consistency
         run: npm run check:desktop-version
 
@@ -48,3 +59,26 @@ jobs:
 
       - name: Packed CLI smoke test
         run: npm run smoke:pack
+
+  desktop-rust:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: src/apps/desktop/src-tauri
+
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Desktop Rust main crate check and tests
+        run: |
+          cargo check --locked --manifest-path src/apps/desktop/src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src/apps/desktop/src-tauri/Cargo.toml

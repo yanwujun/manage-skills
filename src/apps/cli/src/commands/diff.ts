@@ -26,7 +26,7 @@ export async function runDiff(options: DiffOptions): Promise<number> {
   }
 
   const resolved = await resolveHub(fs, options.hub, {
-    cacheDir: hubCacheDir(env.homedir),
+    cacheDir: hubCacheDir(env.homedir, options.hub),
     git: createGitRunner(),
   });
 

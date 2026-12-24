@@ -59,7 +59,7 @@ program
   .argument('[second]', '当第一个参数为 set 时的技能路径/名称')
   .option('--category <category>', '要设置的分类')
   .option('--write-frontmatter', '把分类写回 SKILL.md（默认只写索引）')
-  .option('--dry-run', '配合 --write-frontmatter 预览改动，不写盘')
+  .option('--dry-run', '预览分类与 frontmatter 改动，不写盘')
   .action(
     async (
       first: string | undefined,
@@ -136,7 +136,7 @@ program
 program
   .command('diff')
   .description('与权威库（本地目录或 git 仓库）对比')
-  .requiredOption('--hub <path|url>', '权威库路径或 git 地址')
+  .requiredOption('--hub <path|url>', '权威库路径：本地路径或远程 URL')
   .option('--format <format>', '输出格式：md 或 json', 'md')
   .option('--full', '附带技能正文（默认脱敏）')
   .action(async (options: { hub: string; format?: string; full?: boolean }) => {
@@ -225,7 +225,7 @@ const sync = program.command('sync').description('同步：生成计划、执行
 sync
   .command('plan')
   .description('生成同步计划快照（不写任何技能文件）')
-  .requiredOption('--hub <path|url>', '权威库路径或 git 地址')
+  .requiredOption('--hub <path|url>', '权威库路径：本地路径或远程 URL')
   .option('--direction <direction>', 'push 或 pull', 'push')
   .option('--select <skill=side>', '冲突选边：技能名=hub|spoke|skip（可多次）', collect, [])
   .option('--target <agent>', '仅向指定 agent 生成新技能条目')

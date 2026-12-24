@@ -37,6 +37,7 @@ import {
   type TermStat,
 } from './terms';
 import { loadIgnoredStopwords, saveIgnoredStopwords } from './stopword-prefs';
+import { computeInsightError } from './insight-error';
 
 type SourceScope = TermSource | 'all';
 
@@ -199,6 +200,7 @@ export function InsightsView() {
       setSelectedTerm(null);
       setProgress({ done: 0, total: 0 });
       setLoading(false);
+      setError('');
       return;
     }
 
@@ -209,6 +211,8 @@ export function InsightsView() {
       setSelectedTerm(null);
       setProgress({ done: total, total });
       setLoading(false);
+      // 缓存命中同步恢复失败态；成功且无失败时清除旧错误
+      setError(computeInsightError(cached.docs, cached.failed));
       return;
     }
 
@@ -264,11 +268,7 @@ export function InsightsView() {
       setDocs(loadedDocs);
       setSelectedTerm(null);
       setLoading(false);
-      if (loadedDocs.length === 0) {
-        setError('没有可读取的文档，请检查扫描结果或文件权限。');
-      } else if (failed > 0) {
-        setError(`${failed} 个文件读取失败或超过 2 MB，已跳过。`);
-      }
+      setError(computeInsightError(loadedDocs, failed));
     };
 
     void load();

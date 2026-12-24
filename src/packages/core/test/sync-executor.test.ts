@@ -137,6 +137,64 @@ describe('hash 复核与幂等', () => {
       '已有同步任务在执行',
     );
   });
+
+  it('计划条目缺失 targetHash 时失败关闭且不写入、不备份', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    delete (plan.items[0] as unknown as Record<string, unknown>)['targetHash'];
+    const report = await executeSyncPlan(memory.fs, plan, { backupRoot: BACKUP_ROOT });
+    expect(report.counts.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('targetHash');
+    expect(report.backupDir).toBeUndefined();
+    expect(memory.files.get(SPOKE_SKILL)).toContain('旧正文');
+    expect(memory.files.has(`${BACKUP_ROOT}/.lock`)).toBe(false);
+  });
+
+  it('目标已存在但计划 targetHash 为 null 时跳过，不覆盖也不备份', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    plan.items[0]!.targetHash = null;
+    const report = await executeSyncPlan(memory.fs, plan, { backupRoot: BACKUP_ROOT });
+    expect(report.results[0]?.status).toBe('skipped');
+    expect(report.results[0]?.reason).toContain('计划后出现');
+    expect(report.backupDir).toBeUndefined();
+    expect(memory.files.get(SPOKE_SKILL)).toContain('旧正文');
+  });
+
+  it('create 条目在计划后出现目标时跳过，不覆盖现有文件', async () => {
+    const memory = createMemoryFs({ [HUB_SKILL]: content('alpha', '新正文') });
+    const plan = await buildSyncPlan(memory.fs, '/hub', [], {
+      targets: [
+        {
+          id: 'cursor',
+          agent: 'cursor',
+          root: CURSOR_ROOT,
+          scope: 'global',
+          os: 'linux',
+        },
+      ],
+    });
+    expect(plan.items[0]?.targetHash).toBeNull();
+    memory.files.set(normalizePath(CURSOR_SKILL), content('alpha', '已有内容'));
+    const report = await executeSyncPlan(memory.fs, plan, {
+      backupRoot: BACKUP_ROOT,
+      allowedRoots: [CURSOR_ROOT],
+    });
+    expect(report.results[0]?.status).toBe('skipped');
+    expect(report.results[0]?.reason).toContain('计划后出现');
+    expect(report.backupDir).toBeUndefined();
+    expect(memory.files.get(CURSOR_SKILL)).toContain('已有内容');
+  });
+
+  it('目标在计划后消失且计划含预期 hash 时跳过', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    memory.files.delete(normalizePath(SPOKE_SKILL));
+    const report = await executeSyncPlan(memory.fs, plan, { backupRoot: BACKUP_ROOT });
+    expect(report.results[0]?.status).toBe('skipped');
+    expect(report.results[0]?.reason).toContain('目标在计划后不存在');
+    expect(memory.files.has(SPOKE_SKILL)).toBe(false);
+  });
 });
 
 describe('备份与结果', () => {
@@ -195,6 +253,31 @@ describe('备份与结果', () => {
     expect(report.counts.failed).toBe(1);
     expect(report.results[0]?.reason).toBe('EACCES');
     expect(memory.files.get(SPOKE_SKILL)).toContain('旧正文');
+  });
+
+  it('同一秒连续两次同步使用不同备份目录，首次备份保持完整', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    const now = new Date('2026-12-24T15:39:55Z');
+    const first = await executeSyncPlan(memory.fs, plan, { backupRoot: BACKUP_ROOT, now });
+    expect(first.counts.updated).toBe(1);
+    expect(first.backupDir).toMatch(/\/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/);
+    const firstDir = first.backupDir!;
+
+    memory.files.set(normalizePath(SPOKE_SKILL), content('alpha', '旧正文'));
+    const second = await executeSyncPlan(memory.fs, plan, { backupRoot: BACKUP_ROOT, now });
+    expect(second.counts.updated).toBe(1);
+    expect(second.backupDir).toBe(`${firstDir}-2`);
+
+    const firstManifest = JSON.parse(
+      memory.files.get(`${firstDir}/manifest.json`) ?? '{}',
+    ) as BackupManifest;
+    expect(firstManifest.entries).toHaveLength(1);
+    expect(memory.files.get(firstManifest.entries[0]!.backupPath)).toContain('旧正文');
+    const secondManifest = JSON.parse(
+      memory.files.get(`${second.backupDir}/manifest.json`) ?? '{}',
+    ) as BackupManifest;
+    expect(secondManifest.entries).toHaveLength(1);
   });
 });
 

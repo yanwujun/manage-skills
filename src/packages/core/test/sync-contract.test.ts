@@ -85,6 +85,8 @@ describe('计划 JSON 跨端契约', () => {
   it('schema 必填字段与代码常量一致', () => {
     const planRequired = ['id', 'createdAt', 'hubRoot', 'direction', 'items', 'counts'];
     expect([...schema.required].sort()).toEqual([...planRequired].sort());
+    const targetHashSchema = schema.properties['items']?.items?.properties['targetHash'];
+    expect(targetHashSchema).toMatchObject({ type: ['string', 'null'] });
 
     const itemRequired = [
       'id',
@@ -95,12 +97,46 @@ describe('计划 JSON 跨端契约', () => {
       'sourcePath',
       'targetPath',
       'sourceHash',
+      'targetHash',
       'linkMode',
       'agent',
       'status',
     ];
     expect([...(schema.properties['items']?.items?.required ?? [])].sort()).toEqual(
       [...itemRequired].sort(),
+    );
+  });
+
+  it('缺少 targetHash 的计划在代码与 schema 两端都被拒绝', async () => {
+    const memory = createMemoryFs({ '/home/dev/.claude/skills/beta/SKILL.md': '---\nname: beta\n---\nbody' });
+    const plan = await buildSyncPlan(
+      memory.fs,
+      '/hub',
+      [
+        {
+          id: 'claude:global:beta',
+          instanceId: 'claude:global',
+          agent: 'claude-code',
+          root: '/home/dev/.claude/skills',
+          path: '/home/dev/.claude/skills/beta/SKILL.md',
+          relativePath: 'beta/SKILL.md',
+          hash: 'a'.repeat(64),
+          size: 10,
+          mtimeMs: 1000,
+          frontmatter: { name: 'beta' },
+          status: 'ok',
+        },
+      ],
+      { direction: 'pull' },
+    );
+    expect(plan.items).toHaveLength(1);
+    const tampered = structuredClone(plan) as unknown as { items: Array<Record<string, unknown>> };
+    delete tampered.items[0]!['targetHash'];
+    expect(validateSyncPlan(tampered).some((error) => error.includes('缺少字段：targetHash'))).toBe(
+      true,
+    );
+    expect(validateAgainstSchema(tampered).some((error) => error.includes('缺少字段：targetHash'))).toBe(
+      true,
     );
   });
 

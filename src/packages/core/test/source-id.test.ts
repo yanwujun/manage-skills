@@ -34,4 +34,22 @@ describe('source-id 生成', () => {
   it('scp 形式可生成可读 slug', () => {
     expect(sourceIdFor('git@github.com:me/awesome-skills.git')).toMatch(/^awesome-skills-[0-9a-f]{8}$/);
   });
+
+  it('拒绝点号目录与空显式 id 并回退到 URL 派生', () => {
+    const url = 'https://github.com/a/skills.git';
+    for (const bad of ['.', '..', '...', '....', '   ', '***']) {
+      expect(sourceIdFor(url, bad)).toMatch(/^skills-[0-9a-f]{8}$/);
+    }
+  });
+
+  it('普通显式 id 与规整后的显式 id 保持可用且不含路径段', () => {
+    expect(sourceIdFor('https://github.com/a/skills.git', 'team/skills')).toBe('team-skills');
+    expect(sourceIdFor('https://github.com/a/skills.git', ' my repo ')).toBe('my-repo');
+    for (const raw of ['../x', 'a/b', '/abs/path']) {
+      const id = sourceIdFor('https://github.com/a/skills.git', raw);
+      expect(id).toBeTruthy();
+      expect(id).not.toMatch(/^\.+$/);
+      expect(id).not.toMatch(/[\\/]/);
+    }
+  });
 });

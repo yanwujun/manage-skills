@@ -92,6 +92,47 @@ describe('scanHub', () => {
   });
 });
 
+describe('scanHub 符号链接防护', () => {
+  it('符号链接技能目录与 SKILL.md 不进入有效技能或差异结果', async () => {
+    const memory = createMemoryFs(
+      {
+        '/hub/real/SKILL.md': contentOf('real'),
+        '/hub/link-file/SKILL.md': contentOf('link-file'),
+        '/outside/SKILL.md': contentOf('outside'),
+        '/outside-dir/SKILL.md': contentOf('outside-dir'),
+      },
+      {
+        '/hub/linked-dir': '/outside-dir',
+        '/hub/link-file/SKILL.md': '/outside/SKILL.md',
+      },
+    );
+
+    const scan = await scanHub(memory.fs, '/hub');
+    expect(scan.skills.map((skill) => skill.name)).toEqual(['real']);
+    expect(scan.invalid.map((item) => item.name)).toEqual(['link-file']);
+    expect(scan.invalid[0]?.reason).toContain('符号链接');
+
+    const report = await buildHubDiff(memory.fs, '/hub', [spoke('real')], { full: true });
+    expect(report.onlyInHub).toEqual([]);
+    expect(report.drift).toEqual([]);
+    expect(report.onlyInSpoke).toEqual([]);
+    expect(JSON.stringify(report)).not.toContain('outside');
+  });
+
+  it('skills 布局目录为符号链接时不识别为布局', async () => {
+    const memory = createMemoryFs(
+      {
+        '/hub/real/SKILL.md': contentOf('real'),
+        '/outside/skills/SKILL.md': contentOf('outside'),
+      },
+      { '/hub/skills': '/outside/skills' },
+    );
+    const scan = await scanHub(memory.fs, '/hub');
+    expect(scan.layout).toBe('root');
+    expect(scan.skills.map((skill) => skill.name)).toEqual(['real']);
+  });
+});
+
 describe('buildHubDiff', () => {
   it('stale 的 spoke 记录不产生差异', async () => {
     const memory = createMemoryFs({
@@ -191,6 +232,21 @@ describe('resolveHub', () => {
     await expect(
       resolveHub(memory.fs, 'https://example.com/repo.git', { cacheDir: '/cache' }),
     ).rejects.toThrow('未提供 git 访问能力');
+  });
+
+  it('非法远程地址在调用 git 前拒绝并提示地址非法', async () => {
+    let calls = 0;
+    await expect(
+      resolveHub(createMemoryFs().fs, 'foo://host/repo', {
+        cacheDir: '/cache',
+        git: {
+          async clone() {
+            calls += 1;
+          },
+        },
+      }),
+    ).rejects.toThrow('不是合法的远程 hub 地址');
+    expect(calls).toBe(0);
   });
 });
 describe('kept 布局', () => {

@@ -315,6 +315,10 @@ export async function invokeDemo<T>(
       const text = await readTextDemo(requirePath(args));
       return { text, truncated: false, size: encoder.encode(text).length } as T;
     }
+    case 'pick_hub_dir':
+    case 'pick_translation_file':
+      // 演示模式没有系统原生选择器，按取消处理
+      return null as T;
     case 'embedding_key_get':
       return null as T;
     case 'write_text_file_exclusive':

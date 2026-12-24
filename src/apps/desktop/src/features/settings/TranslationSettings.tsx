@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Alert, Button, Stack, Typography } from '@mui/material';
-import { open, save } from '@tauri-apps/plugin-dialog';
 import {
   buildTranslationExport,
   parseTranslationImport,
@@ -10,13 +9,11 @@ import {
 import { createDesktopFs } from '../../api/adapter';
 import {
   appPaths,
-  grantTranslationFile,
+  pickTranslationFile,
   readTranslationFile,
   writeTranslationFile,
 } from '../../api/fs';
 import { useDataStore } from '../../store';
-
-const JSON_FILTER = [{ name: 'JSON', extensions: ['json'] }];
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -52,10 +49,7 @@ export function TranslationSettings() {
       if (payload.skills.length === 0) {
         return '没有需要翻译的技能（只导出有英文描述且尚无中文译文的技能）。';
       }
-      const target = await save({
-        defaultPath: 'translations-pending.json',
-        filters: JSON_FILTER,
-      });
+      const target = await pickTranslationFile('export');
       if (!target) return '';
       const paths = await appPaths();
       const translationsFile = `${paths.manageSkillsDir.replace(/[\\/]+$/, '')}/translations.json`;
@@ -63,7 +57,6 @@ export function TranslationSettings() {
       if (normalize(target) === normalize(translationsFile)) {
         throw new Error('导出文件不能覆盖译文数据文件，请换一个文件名');
       }
-      await grantTranslationFile(target);
       await writeTranslationFile(target, `${JSON.stringify(payload, null, 2)}\n`);
       return `已导出 ${payload.skills.length} 条待翻译技能：${target}`;
     });
@@ -71,9 +64,8 @@ export function TranslationSettings() {
 
   const onImport = (): void => {
     void run(async () => {
-      const selected = await open({ multiple: false, directory: false, filters: JSON_FILTER });
-      if (!selected || Array.isArray(selected)) return '';
-      await grantTranslationFile(selected);
+      const selected = await pickTranslationFile('import');
+      if (!selected) return '';
       const parsed = parseTranslationImport(await readTranslationFile(selected));
 
       const hashByPath = new Map(skills.map((skill) => [skill.path, skill.hash]));

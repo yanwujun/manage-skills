@@ -1,4 +1,4 @@
-import { joinPath } from '@manage-skills/core';
+import { hubCacheKey, isRemoteHub, joinPath } from '@manage-skills/core';
 
 export function manageSkillsDir(home: string): string {
   return joinPath(home, '.manage-skills');
@@ -32,8 +32,14 @@ export function evalResultsDir(home: string): string {
   return joinPath(home, '.manage-skills', 'evals', 'results');
 }
 
-export function hubCacheDir(home: string): string {
-  return joinPath(home, '.manage-skills', 'cache', 'hub');
+/**
+ * hub 缓存根目录；传入远程 hub 地址时按归一化 URL 派生独立子目录。
+ * 本地 hub 路径不进入远程缓存目录（调用方应直接只读访问）。
+ */
+export function hubCacheDir(home: string, hub?: string): string {
+  const base = joinPath(home, '.manage-skills', 'cache', 'hub');
+  if (!hub || !isRemoteHub(hub)) return base;
+  return joinPath(base, hubCacheKey(hub));
 }
 
 export function sourcesCacheDir(home: string): string {

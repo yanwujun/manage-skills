@@ -21,8 +21,8 @@ export interface SyncPlanItem {
   /** 目标文件绝对路径 */
   targetPath: string;
   sourceHash: string;
-  /** 目标当前内容 hash；目标不存在时为空 */
-  targetHash?: string;
+  /** 目标当前内容 hash；创建类条目（目标不存在）显式为 null */
+  targetHash: string | null;
   linkMode: SyncLinkMode;
   agent: AgentId;
   status: SyncItemStatus;
@@ -231,6 +231,7 @@ export async function buildSyncPlan(
           sourcePath: hubSkill.path,
           targetPath,
           sourceHash: hubSkill.hash,
+          targetHash: null,
           linkMode: linkModeFor(target.agent),
           agent: target.agent,
           status: 'pending',
@@ -329,6 +330,7 @@ export async function buildSyncPlan(
           sourcePath: spoke.path,
           targetPath,
           sourceHash: spoke.hash,
+          targetHash: null,
           linkMode: 'copy',
           agent: spoke.agent,
           status: 'pending',
@@ -439,10 +441,13 @@ const ITEM_REQUIRED = [
   'sourcePath',
   'targetPath',
   'sourceHash',
+  'targetHash',
   'linkMode',
   'agent',
   'status',
 ] as const;
+
+const SHA256_HEX_PATTERN = /^[0-9a-fA-F]{64}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -476,6 +481,18 @@ export function validateSyncPlan(value: unknown): string[] {
     }
     for (const key of ITEM_REQUIRED) {
       if (!(key in item)) errors.push(`items[${index}] 缺少字段：${key}`);
+    }
+    if ('targetHash' in item) {
+      const targetHash = item['targetHash'];
+      if (targetHash !== null && typeof targetHash !== 'string') {
+        errors.push(`items[${index}] targetHash 必须是字符串或 null`);
+      } else if (item['action'] === 'create') {
+        if (targetHash !== null) {
+          errors.push(`items[${index}] targetHash 必须为 null（action 为 create）`);
+        }
+      } else if (targetHash === null || !SHA256_HEX_PATTERN.test(targetHash)) {
+        errors.push(`items[${index}] targetHash 必须是合法的 SHA-256 十六进制哈希`);
+      }
     }
   });
 

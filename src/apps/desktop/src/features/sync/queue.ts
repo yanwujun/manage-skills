@@ -17,7 +17,8 @@ export interface SyncQueueItem {
   sourceHash: string;
   targetRoot: string;
   targetPath: string;
-  targetHash?: string;
+  /** 目标当前内容 hash；创建类条目显式为 null */
+  targetHash: string | null;
   targetInstance: string;
   targetAgent: SkillRecord['agent'];
 }
@@ -171,7 +172,7 @@ export function toSyncPlan(
       sourcePath: item.sourcePath,
       targetPath: item.targetPath,
       sourceHash: item.sourceHash,
-      targetHash: item.targetHash,
+      targetHash: item.action === 'create' ? null : item.targetHash,
       linkMode: item.linkMode,
       agent: item.targetAgent,
       status: item.action === 'skip' ? 'skipped' : 'pending',

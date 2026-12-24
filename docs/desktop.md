@@ -11,8 +11,8 @@
 - **版本历史**：技能详情抽屉中的「版本历史」展示时间线与相邻两版双栏对比；桌面端「扫描刷新」自动写入 `cause: scan`，同步执行的 `created`/`updated` 条目写入 `cause: sync`，写入失败仅提示警告；升号仍由 CLI `version bump` 完成。
 - **同步工作区**：队列展示 → 预演确认 → 逐条备份与原子写入 → 结果页提供一键复制恢复命令与「恢复本次备份」入口。队列为空时显示空状态，可直接跳转到「同名冲突」或「相似组」。
 - **备份管理**：仅列出 `~/.manage-skills/backups/` 下符合同步时间戳命名的备份（`promote-*`、`prune-*` 等其他目录不展示也不参与清理计数），每份备份可「恢复…」（全量或按单技能恢复，先自动创建 pre-restore 备份并展示成功/失败明细），也支持按保留份数预览并二次确认删除；默认保留最近 50 份。
-- **差异报告**：选择本地 hub 目录运行 hub-and-spoke 对比，查看仅在 hub / 仅在 agent / 同名不同内容三类结果，并导出 markdown 或 JSON 到 `~/.manage-skills/reports/`；远程 git hub 请使用 CLI `diff`。
-- **中文译文**：读取 `~/.manage-skills/translations.json`，卡片与详情优先显示中文名称/描述；技能内容变化后旧译文自动回退原文。译文导入通过 CLI `translate import`，见 [docs/translate.md](./translate.md)。
+- **差异报告**：点击「选择本地 HUB 目录」后由 Rust 原生目录选择器授权本地 hub 目录（仅本次会话只读，不加入扫描根，取消不授权），运行 hub-and-spoke 对比，查看仅在 hub / 仅在 agent / 同名不同内容三类结果，并导出 markdown 或 JSON 到 `~/.manage-skills/reports/`；远程 git hub 请使用 CLI `diff`。
+- **中文译文**：读取 `~/.manage-skills/translations.json`，卡片与详情优先显示中文名称/描述；技能内容变化后旧译文自动回退原文。「设置 → 中文译文」可导出待翻译 JSON 或导入译文 JSON，文件只能经系统原生文件选择器选择授权（`import` 打开文件、`export` 选择保存位置，仅本次会话有效；渲染层不能直接传任意路径授权），导入文件限制 5 MB、导出内容限制 20 MB，导出不能覆盖 `~/.manage-skills/translations.json`；也可用 CLI `translate import/export`，见 [docs/translate.md](./translate.md)。
 
 > 桌面端安装包当前仅提供 Windows（NSIS）；技能扫描本身支持 macOS/Linux，但桌面应用尚未提供对应安装包。
 
@@ -30,7 +30,7 @@
 - 页码按视图独立保存：技能列表停在第 3 页时进入指令视图从第 1 页开始，返回技能列表仍是第 3 页。每页条数在六类资源间共享，任一处修改后其他视图同步生效，并把各视图页码重置为第 1 页。
 - 搜索词、来源/状态筛选或标签发生变化时，对应视图回到第 1 页。
 - 卡片第一行是名称与状态，第二行是描述（最多两行），第三行是来源、版本、修改时间与标签；右侧「…」菜单提供复制路径、打开所在文件夹，配置目标仓库后出现「提升到 hub」。已选边或待归档的技能会在卡片上标出「已入队 / 待归档」。
-- 点击技能卡片打开右侧只读详情抽屉，以等宽原文展示完整 `SKILL.md`（含 frontmatter）、路径、来源、标签与状态；只在打开时读取文件，读取失败显示错误，不提供编辑、同步或提升操作。
+- 点击技能卡片打开右侧只读详情抽屉，以等宽原文展示 `SKILL.md`（含 frontmatter）、路径、来源、标签与状态；只在打开时读取文件，读取失败显示错误。预览有 2 MiB 上限：超过时只读取前 2 MiB 并在末尾提示「仅显示前 2 MB，完整内容请用外部编辑器打开」，不提供编辑、同步或提升操作。
 - 关闭详情后列表页码与筛选保持不变；卡片默认、悬停与选中三态使用不同边框/背景区分。
 
 ## 只读资源（指令 / 记忆 / MCP / Hooks / 子代理）
@@ -38,7 +38,7 @@
 - 五类资源均为只读：不提供编辑、同步或提升入口，视图顶部固定显示「仅供查看，不支持同步或编辑」与资源总数。
 - 搜索匹配文件名称、完整路径与来源 Agent（`\` 与 `/` 等价）；搜索框旁的来源筛选只列出当前类别实际存在的 Agent，并实时显示「命中数 / 总数」。
 - 列表使用与技能一致的分页条，页码按视图独立、每页条数共享；结果不足 2 页时不出现翻页控件。
-- 点击任意条目打开右侧只读详情抽屉，展示文件名、来源 Agent、完整路径、大小、修改时间与文件完整原文；只在打开时读取，加载中显示进度，读取失败显示错误，不截断内容。
+- 点击任意条目打开右侧只读详情抽屉，展示文件名、来源 Agent、完整路径、大小、修改时间与文件原文；只在打开时读取，加载中显示进度，读取失败显示错误；超过 2 MiB 时只显示前 2 MiB 并提示截断。
 - 关闭抽屉后列表页码、搜索词与来源筛选保持不变；无任何资源与筛选无命中使用不同空状态提示，无命中时提供「清空筛选」。
 
 ## 技能对比（跨根清单与加载冲突）
@@ -49,39 +49,44 @@
 - 跨根清单中：
   - 「仅左侧 / 仅右侧」技能可点击打开单栏只读详情，抽屉标注来源侧。
   - 共有技能按内容 hash 分为「内容相同」与「内容不同」；内容相同不提供打开入口，内容不同提供「对比」。
-  - 双栏对比展示左右完整 `SKILL.md`、行号对齐、差异行高亮，默认同步滚动，可通过「同步滚动」开关切换为独立滚动。
+  - 双栏对比展示左右 `SKILL.md` 原文预览、行号对齐、差异行高亮，默认同步滚动，可通过「同步滚动」开关切换为独立滚动；单侧超过 2 MiB 时同样截断并提示。
 - 跨根清单与双栏对比均为只读，不提供写入、同步、合并或编辑操作；切换 Tab 或关闭对比后保留已选 Agent。
 
 ## 相似组并排对比与主题分布
 
-- 相似组的「两两相似度明细」每行提供「并排对比」：弹窗上方为元信息对照（名称 / 来源 / 路径 / 版本 / 标签 / 描述 / 内容 hash），下方复用双栏差异视图展示两份 `SKILL.md`，默认同步滚动。
+- 相似组的「两两相似度明细」每行提供「并排对比」：弹窗上方为元信息对照（名称 / 来源 / 路径 / 版本 / 标签 / 描述 / 内容 hash），下方复用双栏差异视图展示两份 `SKILL.md`（超过 2 MiB 截断并提示），默认同步滚动。
 - 对比弹窗内可直接「保留左侧 / 保留右侧并加入队列」（复用相似组的入队与归档逻辑），或标记该对「不是重复」。
 - 语义相近（仅向量命中）分组与词法组共用成员卡片（查看详情、保留并加入队列、待归档与已入队状态）与「并排对比 / 标记不是重复」操作，同样受顶部标签过滤与「共 N 组相似技能」计数约束，区段标题保留「仅向量命中，默认排序不受影响」说明。
 - 导航「治理 → 主题分布」从技能（名称、描述、正文）、指令与记忆文件中提取主题词；中文优先使用内置 ICU 分词，不可用时回退 2-gram。
 - 词云字号按词频缩放，同一文档内单个词最多计 5 次，避免单个长文件主导；词云、高频词标签与文档列表均可点击。
-- 读取上限 2 MB/文件，失败或超限文件跳过并提示；按「源范围 + Agent + 路径/修改时间」缓存到内存，切换过滤不重复读取，「重新统计」清空缓存。
+- 读取上限 2 MiB（2 MB）/文件，失败或超限文件跳过并提示；按「源范围 + Agent + 路径/修改时间」缓存到内存，切换过滤不重复读取，「重新统计」清空缓存。
 - 词条详情提供「忽略此词」，忽略列表写入 `~/.manage-skills/insight-stopwords.json` 并即时重算；词云上方可展开「管理」逐个恢复。
 
 ## 权限范围
 
-- 默认仅读取已授权的 Agent 技能目录及 `~/.manage-skills/` 索引与备份目录；Windows 下同时自动探测 `\\wsl$` / `\\wsl.localhost` 各发行版的 `/home/*` 与 `/root`，其下 Agent 目录以只读 WSL 实例纳入发现与扫描，不可达发行版不影响其它实例。
+- 默认仅读取已授权的 Agent 技能目录及 `~/.manage-skills/` 索引与备份目录；`~/.claude.json` 作为只读单文件例外纳入（Claude MCP 配置）。Windows 下同时自动探测 `\\wsl$` / `\\wsl.localhost` 各发行版的 `/home/*` 与 `/root`，其下 Agent 目录以只读 WSL 实例纳入发现与扫描，不可达发行版不影响其它实例。
 - 读取授权先做词法路径校验，再解析已存在祖先的真实路径二次校验；经符号链接/目录联接指向授权范围外（含 `~/.claude.json` 本身是指向范围外的链接）的读取会被拒绝并明确报错。
-- 未授权路径的读取请求会被 Tauri 后端白名单拒绝；可在「设置 → 已授权扫描根」中通过系统原生目录选择器显式授权额外目录，取消不修改配置；移除时同步更新桌面授权与共享 `config.json.scanRoots`。
-- 本地 hub 目录通过原生对话框选择后，仅本次会话获得只读授权，不加入扫描根。
-- 渲染层可调用的写/删 IPC 仅限已知目标：同步执行（`~/.manage-skills/backups/<同步时间戳>/` 内的文件与 `.lock` 锁）、备份清理与恢复（仅删除同步时间戳子目录；恢复仅写回清单内且位于已授权 Agent 根或配置扫描根下的 `SKILL.md`，写前先存 `pre-restore/` 备份）、版本历史（`history.jsonl` 与 `blobs/<hash>.md`）、差异报告导出（`reports/hub-diff-*.md|json`）、向量缓存（`vectors/*.jsonl`）以及根目录状态文件（`config.json`、`index.json`、`sources-state.json`、`audit-suppressions.json`、`translations.json`、`insight-stopwords.json`、`promotions.json`、`similarity.json`）。`desktop-settings.json`、`cache/**`、`target/**`、`plans/**` 等非白名单路径一律拒绝写入；`copy_file` 不能以配置文件为目标。
+- 未授权路径的读取请求会被 Tauri 后端白名单拒绝；扫描根只能在「设置 → 已授权扫描根」中通过系统原生目录选择器（Rust `pick_scan_root`）显式授权额外目录，命令会校验目录存在、写入桌面授权与共享 `config.json.scanRoots`，取消不修改配置；移除时仅允许移除用户添加的扫描根，并同步更新桌面授权与共享 `config.json.scanRoots`。
+- 本地 hub 目录只通过差异报告页的系统原生目录选择器（Rust `pick_hub_dir`）授权：校验目录存在并记录归一化路径与 canonical 真实路径别名，仅本次会话获得只读授权，不加入扫描根；渲染层不能直接传入任意路径获取授权，取消选择不产生授权。
+- 译文导入/导出文件同样只能经系统原生文件选择器（Rust `pick_translation_file`）授权：只接受 `.json`、父目录必须存在，并记录归一化路径与「真实父目录 + 文件名」别名；权限仅本次会话有效，读写时校验真实路径（文件本身是符号链接会被拒绝）。原接收渲染层路径参数的 `grant_hub_dir` / `grant_translation_file` 命令已移除。
+- 渲染层可调用的写/删 IPC 仅限已知目标：同步执行（`~/.manage-skills/backups/<同步时间戳>/` 内的文件与 `.lock` 锁，以及写回已授权 Agent 根或配置扫描根内的目标 `SKILL.md`）、备份清理与恢复（仅删除同步时间戳子目录；恢复仅写回清单内且位于已授权 Agent 根或配置扫描根下的 `SKILL.md`，写前先存 `pre-restore/` 备份）、版本历史（`history.jsonl` 与 `blobs/<hash>.md`）、差异报告导出（`reports/hub-diff-*.md|json`）、向量缓存（`vectors/*.jsonl`）以及根目录状态文件（`config.json`、`index.json`、`sources-state.json`、`audit-suppressions.json`、`translations.json`、`insight-stopwords.json`、`promotions.json`、`similarity.json`）。`desktop-settings.json`、`cache/**`、`target/**`、`plans/**` 等非白名单路径一律拒绝写入；`copy_file` 不能以配置文件为目标。
+- 原子写文件（`write_text_file_atomic` / `write_file_atomic_bytes`）会拒绝目标本身为符号链接，并解析父目录真实路径二次校验；`create_dir` 仅允许 `~/.manage-skills` 根及已知子目录（`backups/<同步时间戳>`、`pre-restore`、`reports`、`vectors`、`blobs`），`remove_dir` 仅允许同步时间戳备份目录且拒绝符号链接目录。
+- `copy_dir`（提升）先完成读来源与目标 clone 授权，拒绝来源与目标相同或互相包含，再在目标父目录内创建 `.tmp-*` 暂存目录并在失败时清理；目标父目录必须位于 `~/.manage-skills` 内，不能直接替换 `~/.manage-skills` 本身，授权失败不会在磁盘留下新建目录。
 - `config.json` 的 `scanRoots` 只能由 Rust 原生对话框命令修改；渲染层通过通用原子写修改 `scanRoots` 会被拒绝，其它配置字段保存不受影响。
 - `~/.manage-skills/cache/sources/` 源仓库缓存为只读，桌面端拒绝向其中写入文件；拉取/克隆到其他目录不受影响。
 - 源仓库与目标仓库的 git 地址仅接受 `https://`、`http://`、`ssh://`、`git://` 与 `git@host:path`，桌面端拒绝 `file://`、前导 `-`、空白/控制字符、反斜杠与未知协议；校验不通过时不写入配置、不调用 git。git 子进程禁用 `file` 等危险协议，diff 的 revision 仅允许安全字符集，`git_status` 仅允许源缓存与目标仓库目录。
 - 同名冲突、相似组与同步队列统一排除已失效（stale）、来源仓库缓存（`origin: source`）与未审阅（`unreviewed`）的技能，不作为可选来源。
+- **读取大小上限**：桌面读取文本/字节统一上限 2 MiB（`MAX_FILE_BYTES = 2 * 1024 * 1024`）。详情与对比预览使用 `read_text_file_preview`，超限时只读取前 2 MiB 并提示；`read_text_file`、`read_file_bytes` 及前端 `api/fs.ts` 在读取前检查大小，超限直接返回「文件超过 2 MB 大小上限，已拒绝读取」。桌面扫描（`SKILL.md` 等）、相似度与主题分布在单个文件超限或读取失败时按该项错误/跳过并提示，不中断其余内容；核心引擎的来源读取同用 2 MiB 上限。译文导入/导出文件分别另用 5 MB（导入文件）与 20 MB（内容）上限。
 
 ## 本机向量模型与 CSP
 
 - 本机模型（`bge-small-zh-v1.5`）随应用分发，`script-src` 必须允许 `'wasm-unsafe-eval'` 与 `blob:`；ONNX Runtime 会以 blob 模块方式加载 WASM 工厂。`worker-src` 需允许 `blob:`。
 - `env.allowLocalModels` 必须显式为 `true`、`allowRemoteModels` 为 `false`，否则 Transformers.js 会认为本地与远程模型都被禁用。
 - 不要覆盖 `env.backends.onnx.wasm.wasmPaths`：手写路径会让 ORT 通过 blob 模块加载工厂，工厂解析不到同级 wasm，Tauri 回落到 `index.html` 后被当作 wasm 编译（`expected magic word`）。当前 transformers 版本自带带哈希的 asyncify 构建，直接使用即可。
-- 上述约束由 `src/apps/desktop/test/tauri-csp.test.ts` 盯住 CSP 部分；模型加载失败时相似度页会显示「向量信号不可用」并回退词法。
-- CSP `connect-src` 允许 `https:` 与本机明文端点 `http://localhost:*`、`http://127.0.0.1:*`、`http://[::1]:*`（IPv6 回环）。
-- 远程嵌入端点由 `src/apps/desktop/src/features/settings/embedding-endpoint.ts` 判定：仅接受 `http`/`https`，本机例外严格为 `http` 且 hostname 精确匹配 `localhost`、`127.0.0.1`、`::1`，其余端点必须 `https`；外部端点首次启用或切换到不同规范化端点时重新弹隐私确认，规范化后相同不重复确认，取消不写盘。
+- 上述约束由 `src/apps/desktop/test/tauri-csp.test.ts` 盯住 CSP 与 capability 最小权限部分；模型加载失败时相似度页会显示「向量信号不可用」并回退词法。
+- 生产与开发 CSP 均不再放行任意 `https:`/`wss:`；`connect-src` 仅允许 `'self'`、`ipc:`、`http://ipc.localhost` 与本机明文回环 `http://localhost:*`、`http://127.0.0.1:*`、`http://[::1]:*`（IPv6 回环）；开发 CSP 额外保留 `ws://localhost:1420` 与 `http://localhost:1420` 供 Vite 开发服务器使用。
+- 桌面 capability（`src/apps/desktop/src-tauri/capabilities/default.json`）采用最小权限集合，仅声明 `updater:allow-check`、`updater:allow-download-and-install`、`process:allow-restart`；不授予 `core:default`、`dialog:default`、`process:default`。所有文件、扫描根、hub 与译文选择器操作都走自定义 Rust 命令，`tauri_plugin_dialog` 只在 Rust 侧调用，渲染层没有直接打开对话框或任意文件系统插件的权限。
+- 远程嵌入端点由 `src/apps/desktop/src/features/settings/embedding-endpoint.ts` 判定：仅接受 `http`/`https`，本机例外严格为 `http` 且 hostname 精确匹配 `localhost`、`127.0.0.1`、`::1`，其余端点必须 `https`；外部端点首次启用或切换到不同规范化端点时重新弹隐私确认，规范化后相同不重复确认，取消不写盘。但渲染层 CSP 已不再允许任意外部 `https:`，当前桌面端直接请求仅限本机回环端点，外部远程向量端点请使用 CLI 或后续受控 Rust 命令通道（不要通过放宽 CSP 解决）。
 
 ## 外观与主题
 
