@@ -1,4 +1,13 @@
-import { dirName, joinPath, baseName, normalizePath } from '../utils/path.js';
+import {
+  dirName,
+  joinPath,
+  baseName,
+  normalizePath,
+  isUnderPath,
+  isSamePath,
+  isSafeSkillName,
+  assertSafeSkillName,
+} from '../utils/path.js';
 import type { FileSystem, FileSystemReader } from '../utils/fs.js';
 import type { SkillRecord, TargetRepoConfig } from '../types/index.js';
 import type { GitRunner } from './hub.js';
@@ -110,6 +119,15 @@ export function promotionTargetPath(targetRoot: string, relativeDir: string): st
   return joinPath(targetRoot, ...relativeDir.split('/'));
 }
 
+function ensuredPromotionTargetPath(targetRoot: string, relativeDir: string): string {
+  const absolute = normalizePath(promotionTargetPath(targetRoot, relativeDir));
+  const keptRoot = normalizePath(joinPath(targetRoot, 'kept'));
+  if (!isUnderPath(absolute, keptRoot) || isSamePath(absolute, keptRoot)) {
+    throw new Error(`提升目标不在目标仓库 kept 目录内：${relativeDir}`);
+  }
+  return absolute;
+}
+
 export interface PromotionPathDecision {
   relativeDir: string;
   absoluteDir: string;
@@ -136,6 +154,10 @@ export async function resolvePromotionPath(
   options: { caseInsensitive?: boolean } = {},
 ): Promise<PromotionPathDecision> {
   const caseInsensitive = options.caseInsensitive ?? false;
+  assertSafeSkillName(skillName);
+  if (!isSafeSkillName(sourceId)) {
+    throw new Error(`非法来源标识：${JSON.stringify(sourceId)}`);
+  }
   const baseRel = `kept/${skillName}`;
   const existing = ledger.entries.find((entry) =>
     samePathName(entry.relativeDir, baseRel, caseInsensitive),
@@ -144,7 +166,7 @@ export async function resolvePromotionPath(
     if (existing.sourceId === sourceId) {
       return {
         relativeDir: existing.relativeDir,
-        absoluteDir: promotionTargetPath(targetRoot, existing.relativeDir),
+        absoluteDir: ensuredPromotionTargetPath(targetRoot, existing.relativeDir),
         replace: true,
         conflict: false,
       };
@@ -152,11 +174,11 @@ export async function resolvePromotionPath(
     return suffixDecision(targetRoot, skillName, sourceId, ledger, caseInsensitive);
   }
 
-  const diskStat = await fs.stat(promotionTargetPath(targetRoot, baseRel));
+  const diskStat = await fs.stat(ensuredPromotionTargetPath(targetRoot, baseRel));
   if (diskStat) return suffixDecision(targetRoot, skillName, sourceId, ledger, caseInsensitive);
   return {
     relativeDir: baseRel,
-    absoluteDir: promotionTargetPath(targetRoot, baseRel),
+    absoluteDir: ensuredPromotionTargetPath(targetRoot, baseRel),
     replace: false,
     conflict: false,
   };
@@ -178,7 +200,7 @@ async function suffixDecision(
   }
   return {
     relativeDir: candidate,
-    absoluteDir: promotionTargetPath(targetRoot, candidate),
+    absoluteDir: ensuredPromotionTargetPath(targetRoot, candidate),
     replace: false,
     conflict: true,
   };

@@ -1,5 +1,5 @@
 import { scanHub } from './hub.js';
-import { joinPath, normalizePath, isUnderPath } from '../utils/path.js';
+import { joinPath, normalizePath, isUnderPath, isSafeSkillName } from '../utils/path.js';
 import type { FileSystemReader } from '../utils/fs.js';
 import type { AgentId, AgentInstance, SkillRecord } from '../types/index.js';
 
@@ -46,10 +46,11 @@ export interface SyncPlan {
   direction: SyncDirection;
   items: SyncPlanItem[];
   counts: SyncPlanCounts;
-  /** 因只读来源或未审被排除的技能 */
+  /** 因只读来源、未审或非法名称被排除的技能 */
   excluded?: {
     source: number;
     unreviewed: number;
+    invalid?: number;
     names: string[];
   };
 }
@@ -100,6 +101,11 @@ function isWriteTargetAllowed(target: string, readOnlyHubs: string[]): boolean {
   return !readOnlyHubs.some((hub) => isUnderPath(target, hub));
 }
 
+function hubTargetPath(hubRoot: string, layout: 'root' | 'skills' | 'kept', name: string): string {
+  if (layout === 'root') return joinPath(hubRoot, name, 'SKILL.md');
+  return joinPath(hubRoot, layout, name, 'SKILL.md');
+}
+
 /**
  * 基于 hub 扫描与 spoke 记录生成同步计划：
  * - push：hub 有、spoke 无 → create；drift 由选边决定方向；
@@ -124,11 +130,29 @@ export async function buildSyncPlan(
   const id = options.id ?? `plan-${Date.now().toString(36)}`;
   const targets = options.targets ?? [];
 
-  const hubByName = new Map(hub.skills.map((skill) => [skill.name, skill]));
   const excludedByName = new Map<string, SkillRecord[]>();
-  const excluded = { source: 0, unreviewed: 0, names: [] as string[] };
+  const excluded: { source: number; unreviewed: number; invalid: number; names: string[] } = {
+    source: 0,
+    unreviewed: 0,
+    invalid: 0,
+    names: [],
+  };
+  const hubByName = new Map<string, (typeof hub.skills)[number]>();
+  for (const skill of hub.skills) {
+    if (!isSafeSkillName(skill.name)) {
+      excluded.invalid += 1;
+      excluded.names.push(skill.name);
+      continue;
+    }
+    hubByName.set(skill.name, skill);
+  }
   const eligibleRecords = spokeRecords.filter((record) => {
     const name = skillNameOf(record);
+    if (!isSafeSkillName(name)) {
+      excluded.invalid += 1;
+      excluded.names.push(name);
+      return false;
+    }
     if (record.origin === 'source') {
       excluded.source += 1;
       excluded.names.push(name);
@@ -246,7 +270,7 @@ export async function buildSyncPlan(
           selection,
         });
       } else {
-        const targetPath = joinPath(hubRoot, hubSkill.relativePath);
+        const targetPath = normalizePath(hubSkill.path);
         if (!isWriteTargetAllowed(targetPath, readOnlyHubs)) continue;
         items.push({
           ...base,
@@ -269,7 +293,7 @@ export async function buildSyncPlan(
     for (const [name, spokes] of spokesByName) {
       if (hubByName.has(name)) continue;
       for (const spoke of spokes) {
-        const targetPath = joinPath(hubRoot, name, 'SKILL.md');
+        const targetPath = hubTargetPath(hubRoot, hub.layout, name);
         if (!isWriteTargetAllowed(targetPath, readOnlyHubs)) continue;
         items.push({
           id: `create:${name}:${spoke.instanceId}`,
@@ -300,7 +324,16 @@ export async function buildSyncPlan(
     direction,
     items,
     counts,
-    ...(excluded.source || excluded.unreviewed ? { excluded } : {}),
+    ...(excluded.source || excluded.unreviewed || excluded.invalid
+      ? {
+          excluded: {
+            source: excluded.source,
+            unreviewed: excluded.unreviewed,
+            ...(excluded.invalid ? { invalid: excluded.invalid } : {}),
+            names: excluded.names,
+          },
+        }
+      : {}),
   };
 }
 
@@ -316,10 +349,14 @@ export function previewSyncPlan(plan: SyncPlan): SyncPreview {
     const flag = item.status === 'conflict' ? '[冲突] ' : item.status === 'skipped' ? '[跳过] ' : '';
     return `${flag}${item.direction.toUpperCase()} ${item.action} ${item.skillName} -> ${item.targetPath}（${item.linkMode}）`;
   });
-  if (plan.excluded && (plan.excluded.source || plan.excluded.unreviewed)) {
+  if (
+    plan.excluded &&
+    (plan.excluded.source || plan.excluded.unreviewed || plan.excluded.invalid)
+  ) {
     const parts: string[] = [];
     if (plan.excluded.source) parts.push(`源仓库技能 ${plan.excluded.source} 个`);
     if (plan.excluded.unreviewed) parts.push(`未审技能 ${plan.excluded.unreviewed} 个`);
+    if (plan.excluded.invalid) parts.push(`非法名称技能 ${plan.excluded.invalid} 个`);
     const names = plan.excluded.names.slice(0, 10).join('、');
     lines.unshift(`[排除] ${parts.join('，')}：${names}${plan.excluded.names.length > 10 ? '…' : ''}`);
   }

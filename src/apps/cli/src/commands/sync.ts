@@ -4,6 +4,7 @@ import {
   discoverInstances,
   executeSyncPlan,
   isUnderPath,
+  joinPath,
   loadHistory,
   loadIndex,
   loadPlan,
@@ -18,7 +19,30 @@ import {
 } from '@manage-skills/core';
 import { createNodeFs } from '../io/node-fs.js';
 import { createPlatformEnv } from '../io/env.js';
-import { backupsDir, blobsDir, historyPath, indexPath, planPath } from '../io/paths.js';
+import {
+  backupsDir,
+  blobsDir,
+  historyPath,
+  hubCacheDir,
+  indexPath,
+  planPath,
+  sourcesCacheDir,
+} from '../io/paths.js';
+
+/** 只读 hub 目录：共享库、源缓存与远端 hub 缓存；用户自有 hub 不在其中。 */
+function readOnlyHubRoots(homedir: string): string[] {
+  return [
+    joinPath(homedir, '.agents', 'skills'),
+    sourcesCacheDir(homedir),
+    hubCacheDir(homedir),
+  ];
+}
+
+/** 仅当 hub 位于只读目录内时才返回只读根；用户自有 hub 返回空数组。 */
+function readOnlyHubsFor(hub: string, homedir: string): string[] {
+  const roots = readOnlyHubRoots(homedir);
+  return roots.some((root) => isUnderPath(hub, root)) ? roots : [];
+}
 
 export interface SyncPlanOptions {
   hub: string;
@@ -64,7 +88,7 @@ export async function runSyncPlan(options: SyncPlanOptions): Promise<number> {
     direction,
     selections,
     targets,
-    readOnlyHubs: [options.hub],
+    readOnlyHubs: readOnlyHubsFor(options.hub, env.homedir),
   });
 
   const path = planPath(env.homedir, plan.id);
@@ -112,10 +136,16 @@ export async function runSyncApply(options: SyncApplyOptions): Promise<number> {
   }
 
   const instances = discoverInstances(env, { cwd: process.cwd() });
+  const hasPull =
+    loaded.plan.direction === 'pull' ||
+    loaded.plan.items.some((item) => item.direction === 'pull');
+  const allowedRoots = instances.map((instance) => instance.root);
+  if (hasPull) allowedRoots.push(loaded.plan.hubRoot);
   const report = await executeSyncPlan(fs, loaded.plan, {
     backupRoot: options.backupRoot ?? backupsDir(env.homedir),
-    allowedRoots: instances.map((instance) => instance.root),
-    readOnlyHubs: [loaded.plan.hubRoot],
+    allowedRoots,
+    readOnlyHubs: readOnlyHubsFor(loaded.plan.hubRoot, env.homedir),
+    lockOwner: `cli:${process.pid}`,
   });
 
   console.log(
@@ -167,6 +197,7 @@ export interface SyncRestoreOptions {
 }
 
 export async function runSyncRestore(options: SyncRestoreOptions): Promise<number> {
+  const env = createPlatformEnv();
   const fs = createNodeFs();
   const manifestPath = `${options.backup.replace(/[\\/]+$/, '')}/manifest.json`;
 
@@ -180,12 +211,31 @@ export async function runSyncRestore(options: SyncRestoreOptions): Promise<numbe
     return 1;
   }
 
-  const report = await restoreBackup(fs, options.backup, manifest, {
-    ...(options.skill ? { skillName: options.skill } : {}),
-  });
-  console.log(`恢复完成：成功 ${report.restored} · 失败 ${report.failed}`);
-  for (const result of report.results) {
-    if (result.status === 'failed') console.log(`  [failed] ${result.path}：${result.reason ?? ''}`);
+  const instances = discoverInstances(env, { cwd: process.cwd() });
+  const allowedRoots = instances.map((instance) => instance.root);
+  const planId =
+    manifest && typeof manifest === 'object' && typeof manifest.planId === 'string'
+      ? manifest.planId
+      : '';
+  if (/^[A-Za-z0-9._-]+$/.test(planId)) {
+    const loaded = await loadPlan(fs, planPath(env.homedir, planId));
+    if (loaded.plan && loaded.plan.id === planId) {
+      allowedRoots.push(loaded.plan.hubRoot);
+    }
   }
-  return report.failed > 0 ? 2 : 0;
+
+  try {
+    const report = await restoreBackup(fs, options.backup, manifest, {
+      allowedRoots,
+      ...(options.skill ? { skillName: options.skill } : {}),
+    });
+    console.log(`恢复完成：成功 ${report.restored} · 失败 ${report.failed}`);
+    for (const result of report.results) {
+      if (result.status === 'failed') console.log(`  [failed] ${result.path}：${result.reason ?? ''}`);
+    }
+    return report.failed > 0 ? 2 : 0;
+  } catch (error) {
+    console.error(`恢复失败：${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
 }

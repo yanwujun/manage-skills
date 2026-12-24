@@ -16,7 +16,8 @@ import {
 } from '../src/index.js';
 import { createNodeFs } from './helpers/node-fs.js';
 
-const content = (body: string): string => `---\nname: alpha\ndescription: alpha\n---\n\n${body}\n`;
+const content = (body: string, name = 'alpha'): string =>
+  `---\nname: ${name}\ndescription: ${name}\n---\n\n${body}\n`;
 
 let root = '';
 let hub = '';
@@ -99,7 +100,9 @@ describe('端到端同步流程', () => {
     const manifest = JSON.parse(
       await fsp.readFile(join(backupRoot, 'e2e', 'manifest.json'), 'utf8'),
     ) as BackupManifest;
-    const restored = await restoreBackup(recordingFs, join(backupRoot, 'e2e'), manifest);
+    const restored = await restoreBackup(recordingFs, join(backupRoot, 'e2e'), manifest, {
+      allowedRoots: [claude, cursor],
+    });
     expect(restored.restored).toBe(2);
 
     const restoredContent = await fsp.readFile(join(claude, 'alpha', 'SKILL.md'), 'utf8');
@@ -116,5 +119,43 @@ describe('端到端同步流程', () => {
     expect(
       writeLog.some((path) => path.includes('pre-restore')),
     ).toBe(true);
+  });
+});
+
+describe('pull 布局端到端', () => {
+  it.each(['kept', 'skills'] as const)('pull 按 %s 布局回收 spoke 技能', async (layout) => {
+    const hubDir = join(root, `pull-hub-${layout}`);
+    const spokeRoot = join(root, `pull-spoke-${layout}`, '.claude', 'skills');
+    const skillDir = join(spokeRoot, 'gamma');
+    await fsp.mkdir(skillDir, { recursive: true });
+    await fsp.mkdir(join(hubDir, layout), { recursive: true });
+    await fsp.writeFile(join(skillDir, 'SKILL.md'), content('gamma 正文', 'gamma'), 'utf8');
+
+    const instances = [
+      {
+        id: 'claude',
+        agent: 'claude-code' as const,
+        root: spokeRoot,
+        scope: 'global' as const,
+        os: 'linux' as const,
+      },
+    ];
+    const records = await scanInstances(recordingFs, instances);
+    const plan = await buildSyncPlan(recordingFs, hubDir, records, {
+      direction: 'pull',
+      id: `plan-pull-${layout}`,
+    });
+    expect(plan.items).toHaveLength(1);
+    const expected = join(hubDir, layout, 'gamma', 'SKILL.md');
+    expect(plan.items[0]?.targetPath).toBe(expected);
+
+    const report = await executeSyncPlan(recordingFs, plan, {
+      backupRoot,
+      allowedRoots: [spokeRoot, hubDir],
+      timestamp: `pull-${layout}`,
+    });
+    expect(report.counts.created).toBe(1);
+    expect(await fsp.readFile(expected, 'utf8')).toContain('gamma 正文');
+    await expect(fsp.stat(join(hubDir, 'gamma', 'SKILL.md'))).rejects.toThrow();
   });
 });

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { saveIndex, type ManageSkillsIndex, type SkillRecord } from '@manage-skills/core';
-import { runPromote } from '../src/commands/promote.js';
+import { createNodePromotionHost, runPromote } from '../src/commands/promote.js';
 import { runTarget } from '../src/commands/target.js';
 import { createNodeFs } from '../src/io/node-fs.js';
 
@@ -115,6 +115,27 @@ describe('CLI promote / target', () => {
       indexWith({ unreviewed: true }),
     );
     expect(await runPromote({ target: 'alpha' })).toBe(1);
+  });
+
+  it('拒绝 frontmatter name 越界的技能', async () => {
+    await saveIndex(
+      createNodeFs(),
+      join(home, '.manage-skills', 'index.json'),
+      indexWith({ frontmatter: { name: '../../escape' } }),
+    );
+    expect(
+      await runPromote({ target: 'alpha', path: join(skillDir, 'SKILL.md') }),
+    ).toBe(1);
+    await expect(fsp.stat(join(hub, '..', 'escape'))).rejects.toThrow();
+    await expect(fsp.stat(join(workDir, 'escape'))).rejects.toThrow();
+  });
+
+  it('promotion host 拒绝写入 kept 之外的目录', async () => {
+    const promotionHost = createNodePromotionHost(hub, join(workDir, 'backups'));
+    await expect(
+      promotionHost.copySkillDir(skillDir, join(hub, 'outside'), { replace: false }),
+    ).rejects.toThrow('kept 目录内');
+    await expect(fsp.stat(join(hub, 'outside'))).rejects.toThrow();
   });
 
   it('target status 输出分支与未提交文件', async () => {

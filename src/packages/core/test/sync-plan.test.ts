@@ -242,3 +242,74 @@ describe('只读来源与未审技能过滤', () => {
     expect(plan.items.map((item) => item.skillName)).toContain('beta');
   });
 });
+
+describe('pull 布局与非法名称', () => {
+  it('kept 布局下 pull update 指向 kept 中现有路径', async () => {
+    const memory = createMemoryFs({ '/hub/kept/alpha/SKILL.md': contentOf('alpha') });
+    const plan = await buildSyncPlan(memory.fs, '/hub', [spoke('alpha', { hash: hashOf('alpha', '不同正文') })], {
+      selections: { alpha: 'spoke' },
+    });
+    expect(plan.items[0]?.direction).toBe('pull');
+    expect(plan.items[0]?.targetPath).toBe('/hub/kept/alpha/SKILL.md');
+  });
+
+  it('skills 布局下 pull create 指向 skills 路径', async () => {
+    const memory = createMemoryFs({ '/hub/skills/existing/SKILL.md': contentOf('existing') });
+    const plan = await buildSyncPlan(memory.fs, '/hub', [spoke('gamma')], {
+      direction: 'pull',
+    });
+    expect(plan.items[0]?.action).toBe('create');
+    expect(plan.items[0]?.targetPath).toBe('/hub/skills/gamma/SKILL.md');
+  });
+
+  it('非法名称被排除并报告原因', async () => {
+    const plan = await buildSyncPlan(hubFs().fs, '/hub', [
+      spoke('gamma', { frontmatter: { name: '../../escape' } }),
+    ], { direction: 'pull' });
+    expect(plan.items).toEqual([]);
+    expect(plan.excluded).toMatchObject({ invalid: 1, names: ['../../escape'] });
+    expect(previewSyncPlan(plan).lines[0]).toContain('非法名称技能');
+  });
+
+  it('hub 中非法名称技能不生成条目', async () => {
+    const memory = createMemoryFs({ '/hub/alpha/SKILL.md': contentOf('../bad') });
+    const plan = await buildSyncPlan(memory.fs, '/hub', [], { targets: [cursorTarget] });
+    expect(plan.items).toEqual([]);
+    expect(plan.excluded).toMatchObject({ invalid: 1, names: ['../bad'] });
+  });
+});
+
+describe('计划快照完整性', () => {
+  async function savedPlanPath() {
+    const memory = createMemoryFs();
+    const plan = await buildSyncPlan(hubFs().fs, '/hub', [], { targets: [cursorTarget] });
+    const path = '/home/dev/.manage-skills/plans/plan-safe.json';
+    await savePlan(memory.fs, path, plan);
+    return { memory, path };
+  }
+
+  it('内容被篡改时拒绝加载', async () => {
+    const { memory, path } = await savedPlanPath();
+    const raw = JSON.parse(memory.files.get(path) ?? '{}');
+    raw.plan.items[0].targetPath = '/outside/evil/SKILL.md';
+    memory.files.set(path, JSON.stringify(raw));
+    const loaded = await loadPlan(memory.fs, path);
+    expect(loaded.plan).toBeNull();
+    expect(loaded.error).toContain('校验失败');
+  });
+
+  it('缺少完整性校验值或使用旧版本时拒绝加载', async () => {
+    const { memory, path } = await savedPlanPath();
+    const raw = JSON.parse(memory.files.get(path) ?? '{}');
+    delete raw.checksum;
+    memory.files.set(path, JSON.stringify(raw));
+    const missing = await loadPlan(memory.fs, path);
+    expect(missing.plan).toBeNull();
+    expect(missing.error).toContain('缺少完整性校验值');
+
+    memory.files.set(path, JSON.stringify({ schemaVersion: 1, plan: raw.plan }));
+    const legacy = await loadPlan(memory.fs, path);
+    expect(legacy.plan).toBeNull();
+    expect(legacy.error).toContain('不支持的计划版本');
+  });
+});

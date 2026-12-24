@@ -1,6 +1,6 @@
 import { sha256Hex } from '../utils/sha256.js';
 import { utf8Decode } from '../utils/encoding.js';
-import { dirName, isUnderPath, joinPath, normalizePath } from '../utils/path.js';
+import { baseName, dirName, isUnderPath, joinPath, normalizePath } from '../utils/path.js';
 import type { FileSystem } from '../utils/fs.js';
 import type { SyncPlan, SyncPlanItem } from './sync.js';
 
@@ -43,12 +43,14 @@ export interface SyncExecutionReport {
 export interface SyncExecuteOptions {
   /** 备份根目录（通常是 ~/.manage-skills/backups） */
   backupRoot: string;
-  /** 允许写入的实例根目录；为空时不校验 */
+  /** 允许写入的实例根目录；为空时仅做只读 hub 与路径归一校验 */
   allowedRoots?: string[];
   /** 只读 hub，任何目标都不得位于其下 */
   readOnlyHubs?: string[];
   /** 备份目录名（默认由时间生成） */
   timestamp?: string;
+  /** 写入锁内容中的持有者标识（例如 CLI 传进程号） */
+  lockOwner?: string;
   now?: Date;
 }
 
@@ -74,18 +76,65 @@ async function hashOfFile(fs: FileSystem, path: string): Promise<string | null> 
   return sha256Hex(await fs.readFile(path));
 }
 
-function gateError(
+/**
+ * 解析真实路径：路径不存在时先解析最深的已存在祖先，再拼回剩余段；
+ * 不依赖磁盘上路径必须存在。缺少 realpath 能力或解析失败时返回 null。
+ */
+async function canonicalPath(fs: FileSystem, path: string): Promise<string | null> {
+  if (!fs.realpath) return null;
+  const normalized = normalizePath(path);
+  if (!normalized) return null;
+  const direct = await fs.realpath(normalized);
+  if (direct) return normalizePath(direct);
+  const parent = dirName(normalized);
+  if (parent === normalized) return normalized;
+  const realParent = await canonicalPath(fs, parent);
+  if (!realParent) return null;
+  return normalizePath(joinPath(realParent, baseName(normalized)));
+}
+
+async function checkPathWithinRoots(
+  fs: FileSystem,
+  targetPath: string,
+  roots: string[],
+  label: string,
+): Promise<string | null> {
+  const normalized = normalizePath(targetPath);
+  if (!normalized) return `${label}路径为空`;
+  if (roots.length === 0) return `${label}未声明允许根目录，拒绝写入`;
+  if (!roots.some((root) => isUnderPath(normalized, root))) {
+    return `${label}不在已授权的实例目录内`;
+  }
+  const realTarget = await canonicalPath(fs, normalized);
+  if (!realTarget) return `${label}真实路径无法解析，拒绝写入`;
+  const realRoots = await Promise.all(roots.map((root) => canonicalPath(fs, root)));
+  if (!realRoots.some((root) => root !== null && isUnderPath(realTarget, root))) {
+    return `${label}真实路径不在已授权的实例目录内`;
+  }
+  return null;
+}
+
+async function gateError(
+  fs: FileSystem,
   item: SyncPlanItem,
   options: SyncExecuteOptions,
   isSymbolicLink: boolean,
-): string | null {
+): Promise<string | null> {
   const target = normalizePath(item.targetPath);
   const readOnly = (options.readOnlyHubs ?? []).map((path) => normalizePath(path));
   if (readOnly.some((hub) => isUnderPath(target, hub))) return '目标位于只读 hub，拒绝写入';
+  if (readOnly.length > 0) {
+    const realTarget = await canonicalPath(fs, target);
+    const realHubs = await Promise.all(readOnly.map((hub) => canonicalPath(fs, hub)));
+    if (realTarget && realHubs.some((hub) => hub !== null && isUnderPath(realTarget, hub))) {
+      return '目标位于只读 hub，拒绝写入';
+    }
+  }
 
   const allowed = (options.allowedRoots ?? []).map((path) => normalizePath(path));
-  if (allowed.length > 0 && !allowed.some((root) => isUnderPath(target, root))) {
-    return '目标不在已授权的实例目录内';
+  if (allowed.length > 0) {
+    const error = await checkPathWithinRoots(fs, target, allowed, '目标');
+    if (error) return error;
   }
   if (isSymbolicLink) return '目标是符号链接，拒绝覆盖';
   return null;
@@ -101,42 +150,49 @@ async function executeItem(
   fs: FileSystem,
   item: SyncPlanItem,
   options: SyncExecuteOptions,
+  sourceRoots: string[],
   backupDir: string,
-  entries: BackupEntry[],
+  backupIndex: number,
+  appendBackup: (entry: BackupEntry) => Promise<void>,
 ): Promise<SyncItemResult> {
   const base = { id: item.id, skillName: item.skillName };
-  const targetStat = await fs.stat(item.targetPath);
-
-  const gate = gateError(item, options, Boolean(targetStat?.isSymbolicLink));
-  if (gate) return { ...base, status: 'failed', reason: gate };
-
-  const sourceHash = await hashOfFile(fs, item.sourcePath);
-  if (sourceHash === null) return { ...base, status: 'failed', reason: '来源文件不存在' };
-  if (sourceHash !== item.sourceHash) {
-    return { ...base, status: 'skipped', reason: '来源文件在计划后被修改' };
-  }
-
-  const targetExists = Boolean(targetStat?.isFile);
-  if (targetExists) {
-    const targetHash = await hashOfFile(fs, item.targetPath);
-    if (targetHash === sourceHash) {
-      return { ...base, status: 'skipped', reason: '目标已是最新' };
-    }
-    if (item.targetHash && targetHash !== item.targetHash) {
-      return { ...base, status: 'skipped', reason: '目标文件在计划后被修改' };
-    }
-  }
-
-  const sourceBytes = await fs.readFile(item.sourcePath);
-  const content = utf8Decode(sourceBytes);
-
   try {
+    if (!fs.lstat) return { ...base, status: 'failed', reason: '文件系统缺少 lstat 能力，拒绝执行' };
+    const targetLstat = await fs.lstat(item.targetPath);
+    const targetSymlink = Boolean(targetLstat?.isSymbolicLink);
+
+    const gate = await gateError(fs, item, options, targetSymlink);
+    if (gate) return { ...base, status: 'failed', reason: gate };
+
+    const sourceError = await checkPathWithinRoots(fs, item.sourcePath, sourceRoots, '来源');
+    if (sourceError) return { ...base, status: 'failed', reason: sourceError };
+
+    const sourceHash = await hashOfFile(fs, item.sourcePath);
+    if (sourceHash === null) return { ...base, status: 'failed', reason: '来源文件不存在' };
+    if (sourceHash !== item.sourceHash) {
+      return { ...base, status: 'skipped', reason: '来源文件在计划后被修改' };
+    }
+
+    const targetExists = Boolean(targetLstat?.isFile);
+    if (targetExists) {
+      const targetHash = await hashOfFile(fs, item.targetPath);
+      if (targetHash === sourceHash) {
+        return { ...base, status: 'skipped', reason: '目标已是最新' };
+      }
+      if (item.targetHash && targetHash !== item.targetHash) {
+        return { ...base, status: 'skipped', reason: '目标文件在计划后被修改' };
+      }
+    }
+
+    const sourceBytes = await fs.readFile(item.sourcePath);
+    const content = utf8Decode(sourceBytes);
+
     if (targetExists) {
       const oldBytes = await fs.readFile(item.targetPath);
-      const backupPath = joinPath(backupDir, backupName(item.targetPath, entries.length));
+      const backupPath = joinPath(backupDir, backupName(item.targetPath, backupIndex));
       await fs.mkdirp(backupDir);
       await fs.writeTextFileAtomic(backupPath, utf8Decode(oldBytes));
-      entries.push({
+      await appendBackup({
         skillName: item.skillName,
         originalPath: item.targetPath,
         backupPath,
@@ -165,27 +221,49 @@ async function executeItem(
 /**
  * 执行同步计划：
  * - 单条失败不影响其余条目；
- * - 覆盖前写入时间戳备份目录并生成 manifest；
- * - 执行期间持有锁文件，防止并发写同一目标。
+ * - 覆盖前写入时间戳备份目录并增量更新 manifest；
+ * - 执行期间持有独占锁文件，防止并发写同一目标。
  */
 export async function executeSyncPlan(
   fs: FileSystem,
   plan: SyncPlan,
   options: SyncExecuteOptions,
 ): Promise<SyncExecutionReport> {
+  if (!fs.lstat || !fs.realpath) {
+    throw new Error('文件系统缺少 lstat/realpath 能力，拒绝执行同步（无法保证路径与符号链接安全）');
+  }
+  if (!fs.writeTextFileExclusive) {
+    throw new Error('文件系统缺少独占创建能力，拒绝执行同步（无法保证执行锁原子性）');
+  }
+
   const now = options.now ?? new Date();
   const backupDir = joinPath(options.backupRoot, options.timestamp ?? timestampOf(now));
   const lockPath = joinPath(options.backupRoot, '.lock');
+  const sourceRoots = [...(options.allowedRoots ?? []), plan.hubRoot]
+    .map((path) => normalizePath(path))
+    .filter(Boolean);
 
-  if (await fs.stat(lockPath)) {
+  await fs.mkdirp(options.backupRoot);
+  const lockContent = JSON.stringify({
+    acquiredAt: now.toISOString(),
+    ...(options.lockOwner ? { owner: options.lockOwner } : {}),
+  });
+  const acquired = await fs.writeTextFileExclusive(lockPath, lockContent);
+  if (!acquired) {
     throw new Error('已有同步任务在执行（检测到锁文件）；如确认无任务，请删除 .lock 后重试');
   }
 
-  await fs.mkdirp(options.backupRoot);
-  await fs.writeTextFileAtomic(lockPath, now.toISOString());
-
   const results: SyncItemResult[] = [];
   const entries: BackupEntry[] = [];
+  const writeManifest = async (): Promise<void> => {
+    if (entries.length === 0) return;
+    const manifest: BackupManifest = { planId: plan.id, createdAt: now.toISOString(), entries };
+    await fs.mkdirp(backupDir);
+    await fs.writeTextFileAtomic(
+      joinPath(backupDir, 'manifest.json'),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    );
+  };
 
   try {
     for (const item of plan.items) {
@@ -198,19 +276,16 @@ export async function executeSyncPlan(
         });
         continue;
       }
-      results.push(await executeItem(fs, item, options, backupDir, entries));
+      results.push(
+        await executeItem(fs, item, options, sourceRoots, backupDir, entries.length, async (entry) => {
+          entries.push(entry);
+          await writeManifest();
+        }),
+      );
     }
+    if (entries.length > 0) await writeManifest();
   } finally {
     await fs.removeFile?.(lockPath);
-  }
-
-  if (entries.length > 0) {
-    const manifest: BackupManifest = { planId: plan.id, createdAt: now.toISOString(), entries };
-    await fs.mkdirp(backupDir);
-    await fs.writeTextFileAtomic(
-      joinPath(backupDir, 'manifest.json'),
-      `${JSON.stringify(manifest, null, 2)}\n`,
-    );
   }
 
   return {
@@ -223,6 +298,8 @@ export async function executeSyncPlan(
 
 export interface RestoreOptions {
   skillName?: string;
+  /** 允许恢复写入的目标根目录（必填；空数组时全部条目失败） */
+  allowedRoots: string[];
   now?: Date;
 }
 
@@ -238,47 +315,127 @@ export interface RestoreReport {
   failed: number;
 }
 
+function failure(path: string, reason: string): RestoreResult {
+  return { path, status: 'failed', reason };
+}
+
 /**
- * 恢复备份：恢复前先把当前状态二次备份到 `<备份目录>/pre-restore/<时间戳>/`，
- * 避免「恢复本身造成丢失」。
+ * 恢复备份：先校验清单中每条路径的归属与备份内容 hash，再在恢复前把当前状态
+ * 二次备份到 `<备份目录>/pre-restore/<时间戳>/`，避免「恢复本身造成丢失」。
  */
 export async function restoreBackup(
   fs: FileSystem,
   backupDir: string,
   manifest: BackupManifest,
-  options: RestoreOptions = {},
+  options: RestoreOptions = { allowedRoots: [] },
 ): Promise<RestoreReport> {
+  if (!manifest || !Array.isArray(manifest.entries)) {
+    throw new Error('备份清单格式不正确：entries 必须是数组');
+  }
+  if (!fs.lstat || !fs.realpath) {
+    throw new Error('文件系统缺少 lstat/realpath 能力，拒绝恢复');
+  }
+
+  const normalizedBackupDir = normalizePath(backupDir);
+  const realBackupDir = await canonicalPath(fs, normalizedBackupDir);
+  const allowedRoots = (options.allowedRoots ?? []).map((root) => normalizePath(root)).filter(Boolean);
+  const realAllowedRoots = await Promise.all(
+    allowedRoots.map((root) => canonicalPath(fs, root)),
+  );
   const entries = options.skillName
     ? manifest.entries.filter((entry) => entry.skillName === options.skillName)
     : manifest.entries;
   const preRestoreDir = joinPath(
-    backupDir,
+    normalizedBackupDir,
     'pre-restore',
     timestampOf(options.now ?? new Date()),
   );
 
   const results: RestoreResult[] = [];
   for (const [index, entry] of entries.entries()) {
+    const originalPath = typeof entry?.originalPath === 'string' ? entry.originalPath : '';
     try {
-      const current = await fs.stat(entry.originalPath);
+      if (!originalPath) {
+        results.push(failure('', '备份条目缺少 originalPath'));
+        continue;
+      }
+      if (!realBackupDir) {
+        results.push(failure(originalPath, '无法解析备份目录真实路径'));
+        continue;
+      }
+      if (typeof entry.backupPath !== 'string' || !entry.backupPath) {
+        results.push(failure(originalPath, '备份条目缺少 backupPath'));
+        continue;
+      }
+      if (typeof entry.hash !== 'string' || !entry.hash) {
+        results.push(failure(originalPath, '备份条目缺少 hash'));
+        continue;
+      }
+
+      const backupPath = normalizePath(entry.backupPath);
+      if (!isUnderPath(backupPath, normalizedBackupDir)) {
+        results.push(failure(originalPath, '备份文件路径不在备份目录内，拒绝读取'));
+        continue;
+      }
+      const realBackupPath = await canonicalPath(fs, backupPath);
+      if (!realBackupPath || !isUnderPath(realBackupPath, realBackupDir)) {
+        results.push(failure(originalPath, '备份文件真实路径不在备份目录内，拒绝读取'));
+        continue;
+      }
+      const backupStat = await fs.lstat(backupPath);
+      if (!backupStat?.isFile) {
+        results.push(failure(originalPath, '备份文件不存在或不是常规文件'));
+        continue;
+      }
+
+      if (allowedRoots.length === 0) {
+        results.push(failure(originalPath, '未声明允许恢复的目标根目录，拒绝写入'));
+        continue;
+      }
+      if (!allowedRoots.some((root) => isUnderPath(originalPath, root))) {
+        results.push(failure(originalPath, '恢复目标路径不在允许根目录内，拒绝写入'));
+        continue;
+      }
+      const originalStat = await fs.lstat(originalPath);
+      if (originalStat?.isSymbolicLink) {
+        results.push(failure(originalPath, '恢复目标是符号链接，拒绝覆盖'));
+        continue;
+      }
+      const realOriginalPath = await canonicalPath(fs, originalPath);
+      if (
+        !realOriginalPath ||
+        !realAllowedRoots.some((root) => root !== null && isUnderPath(realOriginalPath, root))
+      ) {
+        results.push(failure(originalPath, '恢复目标真实路径不在允许根目录内，拒绝写入'));
+        continue;
+      }
+
+      const backupBytes = await fs.readFile(backupPath);
+      const backupHash = sha256Hex(backupBytes);
+      if (backupHash !== entry.hash) {
+        results.push(failure(originalPath, '备份内容 hash 与清单不一致，拒绝恢复'));
+        continue;
+      }
+
+      const current = await fs.stat(originalPath);
       if (current?.isFile) {
-        const currentBytes = await fs.readFile(entry.originalPath);
+        const currentBytes = await fs.readFile(originalPath);
         await fs.mkdirp(preRestoreDir);
         await fs.writeTextFileAtomic(
-          joinPath(preRestoreDir, backupName(entry.originalPath, index)),
+          joinPath(preRestoreDir, backupName(originalPath, index)),
           utf8Decode(currentBytes),
         );
       }
-      const backupContent = await fs.readTextFile(entry.backupPath);
-      await fs.mkdirp(dirName(entry.originalPath));
-      await fs.writeTextFileAtomic(entry.originalPath, backupContent);
-      results.push({ path: entry.originalPath, status: 'restored' });
+      await fs.mkdirp(dirName(originalPath));
+      await fs.writeTextFileAtomic(originalPath, utf8Decode(backupBytes));
+      results.push({ path: originalPath, status: 'restored' });
     } catch (error) {
-      results.push({
-        path: entry.originalPath,
-        status: 'failed',
-        reason: error instanceof Error ? error.message : String(error),
-      });
+      results.push(
+        failure(
+          originalPath,
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
     }
   }
 

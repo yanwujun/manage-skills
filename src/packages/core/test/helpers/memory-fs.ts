@@ -118,6 +118,13 @@ export function createMemoryFs(
       writes.push(normalizePath(path));
       files.set(normalizePath(path), content);
     },
+    async writeTextFileExclusive(path, content) {
+      const normalized = normalizePath(path);
+      if (files.has(normalized) || links.has(normalized) || dirs.has(normalized)) return false;
+      writes.push(normalized);
+      files.set(normalized, content);
+      return true;
+    },
     async mkdirp(path) {
       dirs.add(normalizePath(path));
     },

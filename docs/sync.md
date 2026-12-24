@@ -34,6 +34,13 @@ npx manage-skills sync plan --hub ~/skills-hub --select alpha=hub --select beta=
 npx manage-skills sync plan --hub ~/skills-hub --json
 ```
 
+pull 的落点规则：
+
+- 更新已有技能：写回 hub 中该技能现有路径（`hubSkill.path`），不会改布局；
+- 回收新技能：按 hub 现有布局拼接目标：`root` 布局为 `<hub>/<技能名>/SKILL.md`，`skills/` 与 `kept/` 布局分别为 `<hub>/<layout>/<技能名>/SKILL.md`；
+- 只读 hub 仅限共享/缓存目录（`~/.agents/skills`、`~/.manage-skills/cache/sources`、`~/.manage-skills/cache/hub`），用户自有 hub 可正常 pull 写入；
+- 非法技能名（空、`.`、`..`、含 `/`、`\`、`:`、控制字符或首尾空白）会被排除并在预演中提示 `[排除] … 非法名称技能 N 个`。
+
 输出示例：
 
 ```text
@@ -53,9 +60,10 @@ npx manage-skills sync apply --plan ~/.manage-skills/plans/plan-mwvtc4ed.json
 执行前会：
 
 1. 校验来源与目标文件 hash 与计划快照一致，不一致的条目跳过；
-2. 把将被覆盖的文件备份到 `~/.manage-skills/backups/<时间戳>/` 并写 `manifest.json`；
-3. 逐条写入，单条失败不影响其余条目；
-4. 执行期间持有 `.lock`，防止并发写。
+2. 对来源、目标路径做词法归一与真实路径校验：目标与来源必须位于授权目录内（CLI 为各 agent 实例根；pull 方向额外包含计划中的 `hubRoot`），目标不得位于只读 hub 之下、不得是符号链接；缺少 `lstat` / `realpath` 能力时直接拒绝执行；
+3. 通过独占创建 `~/.manage-skills/backups/.lock` 获取执行锁（内容包含获取时间 `acquiredAt` 与持有者 `owner`，CLI 传入 `cli:<pid>`），锁已存在时不写任何目标；结束或异常时在 `finally` 中释放本次锁；
+4. 把将被覆盖的文件备份到 `~/.manage-skills/backups/<时间戳>/`，每写入一条备份条目立即原子重写 `manifest.json`，避免中途失败导致清单与备份不一致；
+5. 逐条写入，单条失败（含读取/写入异常）只记该条 `failed`，不影响其余条目。
 
 结果输出 created / updated / skipped / failed 及失败原因。
 
@@ -69,17 +77,25 @@ npx manage-skills sync restore --backup ~/.manage-skills/backups/2026-11-25_15-3
 npx manage-skills sync restore --backup ~/.manage-skills/backups/2026-11-25_15-39-55 --skill alpha
 ```
 
-恢复前会把当前状态二次备份到 `<备份目录>/pre-restore/<时间戳>/`，避免「恢复本身造成丢失」。
+恢复前的授权与校验：
+
+- 授权根目录由 CLI 推导：`discoverInstances` 得到的各 agent 实例根，加上 `manifest.planId` 对应且校验通过的计划快照中的 `hubRoot`；不信任 manifest 自带的任何根目录字段；
+- 逐条校验 `backupPath` 位于备份目录真实路径内且为常规文件，`originalPath` 位于授权根真实路径内且不是符号链接，备份文件字节的 sha256 必须等于 `entry.hash`；
+- 任一项不通过只把该条记为 `failed` 并输出原因，不执行该条的 pre-restore 备份，也不写入目标；其余合法条目继续恢复；
+- 恢复前会把当前状态二次备份到 `<备份目录>/pre-restore/<时间戳>/`，避免「恢复本身造成丢失」；有失败条目时 CLI 退出码为 2。
 
 ## 安全边界
 
 | 规则 | 行为 |
 | --- | --- |
-| 只读 hub | 目标路径位于 hub 之下时拒绝写入；`diff`/`plan` 对 hub 只读 |
+| 只读 hub | 共享/缓存 hub 下的目标拒绝写入；用户自有 hub 允许 pull 写入；`diff`/`plan` 对 hub 只读 |
+| 路径门禁 | 目标、来源、恢复路径均做归一化 + 真实路径校验，拒绝 `..`、符号链接与授权根外路径；缺少 `lstat`/`realpath` 时 fail-closed |
+| 计划快照 | schemaVersion 2 + sha256 校验；旧版本、缺校验字段、内容被篡改或结构非法一律拒绝加载 |
 | 显式删除 | 常规同步只创建/更新，不删除；删除需 `prune` 且先备份 |
 | 不静默降级 | 选择 symlink 但环境不支持时直接报错，不改成 copy |
 | 不覆盖计划外改动 | 执行前 hash 复核，目标被外部修改则跳过该条 |
-| 并发保护 | `.lock` 文件；异常退出后可手动删除后重试 |
+| 并发保护 | 独占创建 `.lock`（含获取时间与持有者）；异常退出后可手动删除后重试 |
+| 恢复校验 | 只恢复授权根内且清单 hash 一致的条目；非法条目失败且不写入 |
 
 ## 范围限制
 
@@ -89,3 +105,5 @@ npx manage-skills sync restore --backup ~/.manage-skills/backups/2026-11-25_15-3
 ## 计划快照格式
 
 快照位于 `~/.manage-skills/plans/<id>.json`，结构由 `src/packages/core/schema/sync-plan.schema.json` 定义，CLI 与桌面端共用同一 schema。字段变更会同时打破两端的契约测试。
+
+落盘格式为 `{ "schemaVersion": 2, "plan": <SyncPlan>, "checksum": "<sha256>" }`，`checksum` 是对 `plan` 做键排序规范化后的 JSON 计算的 sha256。加载时校验版本、结构、校验字段与内容完整性；任一不符都会拒绝加载并返回错误，不会把损坏或被篡改的计划用于执行。

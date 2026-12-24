@@ -40,6 +40,13 @@ describe('createNodeFs', () => {
     });
   });
 
+  it('writeTextFileExclusive 首次成功、已存在返回 false 且不覆盖原内容', async () => {
+    const lock = join(workDir, 'exclusive.lock');
+    await expect(fs.writeTextFileExclusive?.(lock, 'first')).resolves.toBe(true);
+    await expect(fs.writeTextFileExclusive?.(lock, 'second')).resolves.toBe(false);
+    await expect(fsp.readFile(lock, 'utf8')).resolves.toBe('first');
+  });
+
   it('realpath 解析链接并在目标不存在时返回 null', async () => {
     const real = await fs.realpath?.(join(workDir, 'real'));
     const link = await fs.realpath?.(join(workDir, 'dir-link'));

@@ -209,3 +209,34 @@ describe('提升执行', () => {
     expect(ledger.ledger.entries[0]?.contentHash).toBe('hash-2');
   });
 });
+describe('提升名称与路径安全', () => {
+  it('拒绝非法技能名且不调用复制宿主', async () => {
+    const memory = createMemoryFs();
+    const fake = host();
+    for (const name of ['../outside', 'a/b', 'C:evil', 'bad\u0000name']) {
+      await expect(
+        promoteSkill({
+          record: record({ frontmatter: { name } }),
+          targetRoot: TARGET,
+          ledgerPath: LEDGER,
+          fs: memory.fs,
+          host: fake.host,
+        }),
+      ).rejects.toThrow('非法技能名');
+    }
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('拒绝包含路径分隔符的来源标识', async () => {
+    const memory = createMemoryFs();
+    await expect(
+      resolvePromotionPath(
+        memory.fs,
+        TARGET,
+        { version: 1, entries: [] },
+        'pdf-helper',
+        '../evil',
+      ),
+    ).rejects.toThrow('非法来源标识');
+  });
+});

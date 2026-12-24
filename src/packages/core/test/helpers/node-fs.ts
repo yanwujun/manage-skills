@@ -52,6 +52,20 @@ export function createNodeFs(): FileSystem {
       await fsp.writeFile(tmp, content, 'utf8');
       await fsp.rename(tmp, path);
     },
+    async writeTextFileExclusive(path, content) {
+      try {
+        const handle = await fsp.open(path, 'wx');
+        try {
+          await handle.writeFile(content, 'utf8');
+        } finally {
+          await handle.close();
+        }
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw error;
+      }
+    },
     async mkdirp(path) {
       await fsp.mkdir(path, { recursive: true });
     },

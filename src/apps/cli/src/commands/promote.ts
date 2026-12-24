@@ -1,5 +1,5 @@
 import { promises as fsp } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   ensureTargetRepo,
   getTargetRepoConfig,
@@ -34,6 +34,36 @@ async function removeDirQuiet(path: string): Promise<void> {
   await fsp.rm(path, { recursive: true, force: true });
 }
 
+async function resolveRealPath(path: string): Promise<string> {
+  const absolute = resolve(path);
+  try {
+    return await fsp.realpath(absolute);
+  } catch {
+    const parent = dirname(absolute);
+    if (parent === absolute) return absolute;
+    return join(await resolveRealPath(parent), basename(absolute));
+  }
+}
+
+function isWithinDirectory(child: string, parent: string): boolean {
+  const rel = relative(resolve(parent), resolve(child));
+  if (rel === '' || isAbsolute(rel)) return false;
+  const firstSegment = rel.split(/[\\/]+/)[0];
+  return firstSegment !== '..';
+}
+
+async function assertRealPathWithin(
+  child: string,
+  parent: string,
+  label: string,
+): Promise<void> {
+  const realChild = await resolveRealPath(child);
+  const realParent = await resolveRealPath(parent);
+  if (!isWithinDirectory(realChild, realParent)) {
+    throw new Error(`${label}不在允许目录内：${child}`);
+  }
+}
+
 async function copyDirRecursive(from: string, to: string): Promise<void> {
   await fsp.mkdir(to, { recursive: true });
   const entries = await fsp.readdir(from, { withFileTypes: true });
@@ -54,24 +84,35 @@ async function copyDirRecursive(from: string, to: string): Promise<void> {
 export function createNodePromotionHost(targetRoot: string, backupRoot: string): PromotionHost {
   return {
     async copySkillDir(fromDir, toDir, options) {
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const tempDir = join(targetRoot, 'kept', `.tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-      await removeDirQuiet(tempDir);
-      await copyDirRecursive(fromDir, tempDir);
-
-      let backup: string | null = null;
-      if (options.replace) {
-        const existing = await fsp.stat(toDir).catch(() => null);
-        if (existing) {
-          backup = join(backupRoot, `promote-${stamp}`, 'kept', toDir.split(/[\\/]/).pop() ?? 'skill');
-          await fsp.mkdir(dirname(backup), { recursive: true });
-          await fsp.rename(toDir, backup);
-        }
+      const keptRoot = join(targetRoot, 'kept');
+      if (!isWithinDirectory(toDir, keptRoot)) {
+        throw new Error(`提升目标不在目标仓库 kept 目录内：${toDir}`);
       }
+      await assertRealPathWithin(toDir, keptRoot, '提升目标');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const tempDir = join(keptRoot, `.tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      await assertRealPathWithin(tempDir, keptRoot, '提升临时目录');
+      await removeDirQuiet(tempDir);
       try {
-        await fsp.rename(tempDir, toDir);
+        await copyDirRecursive(fromDir, tempDir);
+
+        let backup: string | null = null;
+        if (options.replace) {
+          const existing = await fsp.stat(toDir).catch(() => null);
+          if (existing) {
+            backup = join(backupRoot, `promote-${stamp}`, 'kept', basename(toDir) || 'skill');
+            await assertRealPathWithin(backup, backupRoot, '提升替换备份');
+            await fsp.mkdir(dirname(backup), { recursive: true });
+            await fsp.rename(toDir, backup);
+          }
+        }
+        try {
+          await fsp.rename(tempDir, toDir);
+        } catch (error) {
+          if (backup) await fsp.rename(backup, toDir).catch(() => undefined);
+          throw error;
+        }
       } catch (error) {
-        if (backup) await fsp.rename(backup, toDir).catch(() => undefined);
         await removeDirQuiet(tempDir);
         throw error;
       }

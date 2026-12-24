@@ -15,6 +15,9 @@ import { createMemoryFs } from './helpers/memory-fs.js';
 const HUB_SKILL = '/hub/alpha/SKILL.md';
 const SPOKE_SKILL = '/home/dev/.claude/skills/alpha/SKILL.md';
 const BACKUP_ROOT = '/home/dev/.manage-skills/backups';
+const CLAUDE_ROOT = '/home/dev/.claude/skills';
+const CURSOR_ROOT = '/home/dev/.cursor/skills';
+const CURSOR_SKILL = '/home/dev/.cursor/skills/alpha/SKILL.md';
 
 const content = (name: string, body: string): string =>
   `---\nname: ${name}\ndescription: ${name}\n---\n\n${body}\n`;
@@ -33,6 +36,17 @@ function spoke(body: string): SkillRecord {
     mtimeMs: 1000,
     frontmatter: { name: 'alpha' },
     status: 'ok',
+  };
+}
+
+function cursorSpoke(body: string): SkillRecord {
+  return {
+    ...spoke(body),
+    id: 'cursor:alpha/SKILL.md',
+    instanceId: 'cursor',
+    agent: 'cursor',
+    root: CURSOR_ROOT,
+    path: CURSOR_SKILL,
   };
 }
 
@@ -74,16 +88,10 @@ describe('执行与门禁', () => {
   it('目标是符号链接时拒绝覆盖', async () => {
     const memory = setup();
     const plan = await planFor(memory);
-    const fsWithLink: FileSystem = {
-      ...memory.fs,
-      async stat(path) {
-        const stat = await memory.fs.stat(path);
-        if (path === SPOKE_SKILL && stat) return { ...stat, isSymbolicLink: true };
-        return stat;
-      },
-    };
-    const report = await executeSyncPlan(fsWithLink, plan, { backupRoot: BACKUP_ROOT });
+    memory.links.set(SPOKE_SKILL, HUB_SKILL);
+    const report = await executeSyncPlan(memory.fs, plan, { backupRoot: BACKUP_ROOT });
     expect(report.results[0]?.reason).toContain('符号链接');
+    expect(memory.links.get(SPOKE_SKILL)).toBe(HUB_SKILL);
   });
 });
 
@@ -198,7 +206,9 @@ describe('恢复', () => {
     const manifest = JSON.parse(
       memory.files.get(`${BACKUP_ROOT}/ts1/manifest.json`) ?? '{}',
     ) as BackupManifest;
-    const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/ts1`, manifest);
+    const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/ts1`, manifest, {
+      allowedRoots: [CLAUDE_ROOT],
+    });
 
     expect(report.restored).toBe(1);
     expect(memory.files.get(SPOKE_SKILL)).toContain('旧正文');
@@ -217,6 +227,7 @@ describe('恢复', () => {
     ) as BackupManifest;
 
     const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/ts2`, manifest, {
+      allowedRoots: [CLAUDE_ROOT],
       skillName: 'not-exist',
     });
     expect(report.restored).toBe(0);
@@ -236,5 +247,191 @@ describe('prune', () => {
     const memory = createMemoryFs();
     const result = await pruneSkill(memory.fs, '/missing/SKILL.md', { backupRoot: BACKUP_ROOT });
     expect(result.pruned).toBe(false);
+  });
+});
+describe('路径门禁与异常隔离', () => {
+  it('拦截解析 .. 后越界的写入目标', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    plan.items[0]!.targetPath = '/home/dev/.claude/skills/../../../outside/SKILL.md';
+    const report = await executeSyncPlan(memory.fs, plan, {
+      backupRoot: BACKUP_ROOT,
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(report.counts.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('不在已授权的实例目录内');
+    expect(memory.files.has('/outside/SKILL.md')).toBe(false);
+  });
+
+  it('拦截父目录符号链接逃逸', async () => {
+    const memory = createMemoryFs(
+      {
+        [HUB_SKILL]: content('alpha', '新正文'),
+        '/outside/SKILL.md': content('alpha', '外部旧文'),
+      },
+      { [CLAUDE_ROOT + '/alpha']: '/outside' },
+    );
+    const plan = await planFor(memory);
+    const lstatIgnoringParentLink: FileSystem = {
+      ...memory.fs,
+      async lstat(path) {
+        if (path === SPOKE_SKILL) return null;
+        return (await memory.fs.lstat?.(path)) ?? null;
+      },
+    };
+    const report = await executeSyncPlan(lstatIgnoringParentLink, plan, {
+      backupRoot: BACKUP_ROOT,
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(report.counts.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('真实路径不在已授权的实例目录内');
+    expect(memory.files.get('/outside/SKILL.md')).toContain('外部旧文');
+  });
+
+  it('拒绝读取允许根之外的来源路径', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    plan.items[0]!.sourcePath = '/outside/source.md';
+    const report = await executeSyncPlan(memory.fs, plan, {
+      backupRoot: BACKUP_ROOT,
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(report.counts.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('来源不在已授权的实例目录内');
+    expect(memory.files.get(SPOKE_SKILL)).toContain('旧正文');
+  });
+
+  it('缺少 lstat/realpath 或独占写能力时 fail-closed', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    const noLstat: FileSystem = { ...memory.fs, lstat: undefined };
+    await expect(executeSyncPlan(noLstat, plan, { backupRoot: BACKUP_ROOT })).rejects.toThrow(
+      'lstat/realpath',
+    );
+    const noExclusive: FileSystem = { ...memory.fs, writeTextFileExclusive: undefined };
+    await expect(executeSyncPlan(noExclusive, plan, { backupRoot: BACKUP_ROOT })).rejects.toThrow(
+      '独占创建',
+    );
+  });
+
+  it('单条 lstat 异常不中断其余条目且执行后释放锁', async () => {
+    const memory = createMemoryFs({
+      [HUB_SKILL]: content('alpha', '新正文'),
+      [SPOKE_SKILL]: content('alpha', '旧正文'),
+      [CURSOR_SKILL]: content('alpha', '旧正文'),
+    });
+    const plan = await buildSyncPlan(
+      memory.fs,
+      '/hub',
+      [spoke('旧正文'), cursorSpoke('旧正文')],
+      { selections: { alpha: 'hub' } },
+    );
+    const failing: FileSystem = {
+      ...memory.fs,
+      async lstat(path) {
+        if (path === SPOKE_SKILL) throw new Error('EIO');
+        return (await memory.fs.lstat?.(path)) ?? null;
+      },
+    };
+    const report = await executeSyncPlan(failing, plan, {
+      backupRoot: BACKUP_ROOT,
+      allowedRoots: [CLAUDE_ROOT, CURSOR_ROOT],
+      lockOwner: 'test-pid',
+    });
+    expect(report.counts.failed).toBe(1);
+    expect(report.counts.updated).toBe(1);
+    expect(report.results.find((item) => item.id.includes('cursor'))?.status).toBe('updated');
+    expect(memory.files.get(CURSOR_SKILL)).toContain('新正文');
+    expect(memory.files.has(`${BACKUP_ROOT}/.lock`)).toBe(false);
+  });
+
+  it('备份后立即落盘 manifest，即使目标写入失败也可恢复', async () => {
+    const memory = setup();
+    const plan = await planFor(memory);
+    const failing: FileSystem = {
+      ...memory.fs,
+      async writeTextFileAtomic(path, value) {
+        if (path === SPOKE_SKILL) throw new Error('EACCES');
+        return memory.fs.writeTextFileAtomic(path, value);
+      },
+    };
+    const report = await executeSyncPlan(failing, plan, {
+      backupRoot: BACKUP_ROOT,
+      timestamp: 'partial',
+    });
+    expect(report.counts.failed).toBe(1);
+    const manifestRaw = memory.files.get(`${BACKUP_ROOT}/partial/manifest.json`);
+    expect(manifestRaw).toBeDefined();
+    const manifest = JSON.parse(manifestRaw ?? '{}') as BackupManifest;
+    expect(manifest.entries).toHaveLength(1);
+    expect(memory.files.get(manifest.entries[0]!.backupPath)).toContain('旧正文');
+  });
+});
+
+describe('恢复校验', () => {
+  async function synced(ts: string) {
+    const memory = setup();
+    const plan = await planFor(memory);
+    await executeSyncPlan(memory.fs, plan, { backupRoot: BACKUP_ROOT, timestamp: ts });
+    const manifest = JSON.parse(
+      memory.files.get(`${BACKUP_ROOT}/${ts}/manifest.json`) ?? '{}',
+    ) as BackupManifest;
+    return { memory, manifest };
+  }
+
+  it('拒绝读取备份目录之外的 backupPath', async () => {
+    const { memory, manifest } = await synced('v1');
+    memory.files.set('/etc/secret', 'secret');
+    manifest.entries[0]!.backupPath = '/etc/secret';
+    const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/v1`, manifest, {
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(report.restored).toBe(0);
+    expect(report.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('备份文件路径不在备份目录内');
+    expect(memory.files.get(SPOKE_SKILL)).toContain('新正文');
+  });
+
+  it('拒绝写入允许根之外的 originalPath', async () => {
+    const { memory, manifest } = await synced('v2');
+    manifest.entries[0]!.originalPath = '/outside/victim.txt';
+    const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/v2`, manifest, {
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(report.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('不在允许根目录内');
+    expect(memory.files.has('/outside/victim.txt')).toBe(false);
+  });
+
+  it('拒绝覆盖符号链接目标', async () => {
+    const { memory, manifest } = await synced('v3');
+    memory.links.set(SPOKE_SKILL, HUB_SKILL);
+    const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/v3`, manifest, {
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(report.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('符号链接');
+    expect(memory.links.has(SPOKE_SKILL)).toBe(true);
+  });
+
+  it('拒绝恢复 hash 不一致的备份', async () => {
+    const { memory, manifest } = await synced('v4');
+    manifest.entries[0]!.hash = 'bad-hash';
+    const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/v4`, manifest, {
+      allowedRoots: [CLAUDE_ROOT],
+    });
+    expect(report.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('hash');
+    expect(memory.files.get(SPOKE_SKILL)).toContain('新正文');
+  });
+
+  it('未声明 allowedRoots 时全部条目失败', async () => {
+    const { memory, manifest } = await synced('v5');
+    const report = await restoreBackup(memory.fs, `${BACKUP_ROOT}/v5`, manifest, {
+      allowedRoots: [],
+    });
+    expect(report.restored).toBe(0);
+    expect(report.failed).toBe(1);
+    expect(report.results[0]?.reason).toContain('未声明允许恢复');
   });
 });
