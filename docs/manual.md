@@ -321,7 +321,7 @@ npx manage-skills backup prune --keep 50             # 再删
 | `backup prune` | 清理旧备份 | 是 |
 | `embedding status/rebuild` | 查看 / 重建向量索引 | rebuild 写向量 |
 
-查询类命令（scan / audit / diff / history / source / target / embedding 等）支持 `--json`，输出结构化结果，方便进 CI。
+查询类命令大多支持 `--json` 输出结构化结果（scan / audit / backup / history / eval / source / promote / target / embedding / `sync plan` 等）；`diff` 使用 `--format json`（默认 `md`）。结构化输出方便进 CI。
 
 ## 7. 隐私与权限
 
