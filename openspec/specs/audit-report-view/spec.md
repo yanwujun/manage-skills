@@ -1,7 +1,7 @@
 # audit-report-view Specification
 
 ## Purpose
-TBD - created by archiving change 2026-12-04-desktop-dark-theme-and-insights. Update Purpose after archive.
+以独立「审计」视图汇总 drift、重复、无效、命名冲突等检测结果，提供逐条问题清单、类别跳转、忽略、复制处理建议与打开所在文件夹等处置入口。
 
 ## Requirements
 

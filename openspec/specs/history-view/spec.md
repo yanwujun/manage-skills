@@ -1,7 +1,7 @@
 # history-view Specification
 
 ## Purpose
-TBD - created by archiving change 2026-12-04-desktop-dark-theme-and-insights. Update Purpose after archive.
+在技能详情中展示新到旧时间线的版本历史（版本号、来源、时间、hash 与备注），并支持查看相邻两版双栏差异或单版本快照。
 
 ## Requirements
 

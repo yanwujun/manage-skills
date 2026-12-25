@@ -1,7 +1,7 @@
 # backup-management Specification
 
 ## Purpose
-TBD - created by archiving change 2026-12-04-desktop-dark-theme-and-insights. Update Purpose after archive.
+管理 `~/.manage-skills/backups/` 下的同步时间戳备份：展示备份列表、按保留最近 N 份预览并清理，以及从备份执行全量或单技能恢复。
 
 ## Requirements
 

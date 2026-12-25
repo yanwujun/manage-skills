@@ -1,7 +1,7 @@
 # hub-diff-view Specification
 
 ## Purpose
-TBD - created by archiving change 2026-12-04-desktop-dark-theme-and-insights. Update Purpose after archive.
+让用户选择本地 hub 目录并运行 hub-and-spoke 对比，查看仅在 hub、仅在 Agent 实例与同名不同内容三类差异，并导出 markdown 或 JSON 报告。
 
 ## Requirements
 

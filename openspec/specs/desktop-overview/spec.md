@@ -1,7 +1,7 @@
 # desktop-overview Specification
 
 ## Purpose
-TBD - created by archiving change 2026-12-04-desktop-dark-theme-and-insights. Update Purpose after archive.
+在主导航顶部展示技能与资源总量、加载冲突、待执行队列、异常技能数与索引生成时间等概览指标，并提供进入审计与刷新扫描的入口。
 
 ## Requirements
 

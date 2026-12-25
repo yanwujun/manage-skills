@@ -1,7 +1,7 @@
 # topic-insights Specification
 
 ## Purpose
-TBD - created by archiving change 2026-12-09-similar-compare-and-topic-insights. Update Purpose after archive.
+从技能、指令与记忆正文中提取并聚合主题词，以词云展示并支持按资源类型、来源 Agent 筛选及文档下钻，同时正确管理主题洞察缓存与失败态恢复。
 
 ## Requirements
 
